@@ -1,0 +1,32 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:LedgerAndroid"
+             x:Class="LedgerAndroid.MainPage"
+             Title="Ice Cream Shop Ledger"
+             BackgroundColor="{StaticResource PageBackgroundColor}">
+
+    <VerticalStackLayout
+        Spacing="25"
+        Padding="30"
+        VerticalOptions="Center">
+
+        <Label Text="Ice Cream Shop Ledger App"
+               FontSize="32"
+               FontAttributes="Bold"
+               HorizontalOptions="Center"
+               TextColor="{StaticResource PrimaryTextColor}" />
+
+        <Label Text="Version 1 — Android Only"
+               FontSize="18"
+               HorizontalOptions="Center"
+               TextColor="{StaticResource SecondaryTextColor}" />
+
+        <Button Text="Get Started"
+                Clicked="OnGetStartedClicked"
+                HorizontalOptions="Center"
+                Classes="PrimaryButton" />
+
+    </VerticalStackLayout>
+
+</ContentPage>
