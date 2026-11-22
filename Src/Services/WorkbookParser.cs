@@ -3,6 +3,7 @@ namespace LedgerAndroid.Src.Services;
 using ClosedXML.Excel;
 using LedgerAndroid.Src.Models;
 using LedgerAndroid.Src.Utility;
+using System.Globalization;
 using System.Text.Json;
 
 public sealed class WorkbookParser : IWorkbookParser
@@ -30,25 +31,20 @@ public sealed class WorkbookParser : IWorkbookParser
             FlagDuplicateBills(sales);
             FlagDuplicateBills(history);
 
-            result = result with
-            {
-                Sales = sales,
-                SalesHistory = history,
-                Returns = returns,
-                Amendments = amendments,
-                IsValid = true
-            };
+            result.Sales = sales;
+            result.SalesHistory = history;
+            result.Returns = returns;
+            result.Amendments = amendments;
+            result.IsValid = true;
 
             Logger.Info($"Workbook parsed: {sales.Count} sales, {history.Count} history, {returns.Count} returns, {amendments.Count} amendments");
         }
         catch (Exception ex)
         {
             Logger.Error("Workbook parse failed", ex);
-            result = result with
-            {
-                IsValid = false,
-                ValidationError = ex.Message
-            };
+            result.IsValid = false;
+            result.ValidationError = ex.Message;
+
         }
 
         return result;
@@ -287,14 +283,8 @@ public sealed class WorkbookParser : IWorkbookParser
         if (value.IsBlank)
             return DateTime.MinValue;
 
-        if (value.TryGetValue(out DateTime dt))
+        if (value.TryConvert(out DateTime dt))
             return dt;
-
-        if (value.TryGetValue(out double serial))
-            return DateExtensions.FromExcelSerial(serial);
-
-        if (value.TryGetValue(out string str) && DateTime.TryParse(str, out var parsed))
-            return parsed;
 
         return DateTime.MinValue;
     }
@@ -304,13 +294,13 @@ public sealed class WorkbookParser : IWorkbookParser
         if (value.IsBlank)
             return null;
 
-        if (value.TryGetValue(out DateTime dt))
+        if (value.TryConvert(out DateTime dt))
             return dt;
 
-        if (value.TryGetValue(out double serial))
-            return DateExtensions.FromExcelSerialNullable(serial);
+        if (value.IsNumber)
+            return DateExtensions.FromExcelSerialNullable(Convert.ToDouble(value));
 
-        if (value.TryGetValue(out string str) && DateTime.TryParse(str, out var parsed))
+        if (value.TryGetText(out string str) && DateTime.TryParse(str, out var parsed))
             return parsed;
 
         return null;
@@ -318,35 +308,48 @@ public sealed class WorkbookParser : IWorkbookParser
 
     private static decimal ParseDecimalValue(XLCellValue value)
     {
-        if (value.IsBlank)
+        try
+        {
+            if (value.IsBlank) return 0m;
+
+            if (value.IsNumber)
+                return (decimal)value.GetNumber();   // GetNumber() returns double
+
+            // Numbers stored as text, e.g. "1,234.50"
+            if (value.IsText &&
+                decimal.TryParse(value.GetText(), NumberStyles.Any, CultureInfo.InvariantCulture, out var d))
+                return d;
+
             return 0m;
 
-        if (value.TryGetValue(out double d))
-            return (decimal)d;
-
-        if (value.TryGetValue(out decimal dec))
-            return dec;
-
-        if (value.TryGetValue(out string str))
-            return str.ToDecimal();
-
-        return 0m;
+        }
+        catch (Exception)
+        {
+        }
+            return 0m;
+        
     }
 
     private static decimal? ParseNullableDecimalValue(XLCellValue value)
     {
-        if (value.IsBlank)
-            return null;
+        try
+        {
+            if (value.IsBlank) return null;
 
-        if (value.TryGetValue(out double d))
-            return (decimal)d;
+            if (value.IsNumber)
+                return (decimal)value.GetNumber();   // GetNumber() returns double
 
-        if (value.TryGetValue(out decimal dec))
-            return dec;
+            // Numbers stored as text, e.g. "1,234.50"
+            if (value.IsText &&
+                decimal.TryParse(value.GetText(), NumberStyles.Any, CultureInfo.InvariantCulture, out var d))
+                return d;
 
-        if (value.TryGetValue(out string str))
-            return str.ToNullableDecimal();
 
+        }
+        catch (Exception)
+        {
+        }
+        
         return null;
     }
 

@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using LedgerAndroid.Src.Models;
 using LedgerAndroid.Src.Services;
+using LedgerAndroid.Src.Utility;
 
 namespace LedgerAndroid.Src.ViewModels;
 
@@ -158,14 +159,14 @@ public class TableViewModel<T> : BaseViewModel where T : Sale, new()
                 PageSize = PageSize
             });
 
-            Items = new ObservableCollection<T>(result.Items);
+            Items = new ObservableCollection<T>((IEnumerable<T>)result.Items);
             TotalCount = result.TotalCount;
             Page = result.Page;
-            TotalsText = $"Bill Count: {result.Items.Count(N => N != null)}, Net Sales: {result.Items.Sum(i => i.PaymentStatus == PaymentStatus.Paid ? i.PaymentAmount ?? 0m : 0m):C}";
+            TotalsText = $"Bill Count: {result.Items.Count}, Net Sales: {result.Items.Sum(i => i.NetSales):C}";
         }
         catch (Exception ex)
         {
-            Logger.Error(ex, "Failed to load sales data");
+            Utility.Logger.Error( "Failed to load sales data",ex);
         }
         finally
         {

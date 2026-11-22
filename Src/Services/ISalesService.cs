@@ -8,7 +8,7 @@ public interface ISalesService
     Task<PagedResult<Sale>> GetSalesAsync(SalesFilter filter, CancellationToken ct = default);
 
     // Sales History (Sep 2024 - Oct 2025)
-    Task<PagedResult<SaleHistory>> GetSalesHistoryAsync(SalesFilter filter, CancellationToken ct = default);
+    Task<PagedResult<Sale>> GetSalesHistoryAsync(SalesFilter filter, CancellationToken ct = default);
 
     // Returns
     Task<PagedResult<Return>> GetReturnsAsync(ReturnFilter filter, CancellationToken ct = default);

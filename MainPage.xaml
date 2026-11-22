@@ -25,7 +25,7 @@
         <Button Text="Get Started"
                 Clicked="OnGetStartedClicked"
                 HorizontalOptions="Center"
-                Classes="PrimaryButton" />
+                class="PrimaryButton" />
 
     </VerticalStackLayout>
 

@@ -2,6 +2,7 @@ using System.Windows.Input;
 using Microsoft.Maui.Controls;
 using LedgerAndroid.Src.Models;
 using LedgerAndroid.Src.Services;
+using LedgerAndroid.Src.Views;
 
 namespace LedgerAndroid.Src.ViewModels;
 
@@ -30,7 +31,7 @@ public class LoginViewModel : BaseViewModel
     {
         _authService = authService;
         _sessionService = sessionService;
-        LoginCommand = new Command(async () => await LoginAsync(), () => !string.IsNullOrWhiteSpace(Username) && !string.IsNullOrWhiteSpace(Password));
+        LoginCommand = new Command(async () => await LoginAsync());
     }
 
     private async Task LoginAsync()
@@ -50,8 +51,16 @@ public class LoginViewModel : BaseViewModel
         if (user != null)
         {
             await _sessionService.SaveSessionAsync(user);
+
             // Navigate based on role
-            // This will be handled by the Shell navigation
+            if (user.Role == Role.Admin)
+            {
+                await Shell.Current.GoToAsync($"//AdminDashboard");
+            }
+            else
+            {
+                await Shell.Current.GoToAsync($"//SalesDashboard");
+            }
         }
         else
         {

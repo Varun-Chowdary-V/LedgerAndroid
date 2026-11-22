@@ -1,5 +1,7 @@
 using System.Text.Json;
 using LedgerAndroid.Src.Models;
+using LedgerAndroid.Src.Services;
+using LedgerAndroid.Src.Utility;
 
 public sealed class SessionServiceImpl : ISessionService
 {
@@ -22,7 +24,7 @@ public sealed class SessionServiceImpl : ISessionService
         }
         catch (Exception ex)
         {
-            Logger.Error(ex, "Failed to save session");
+            Logger.Error( "Failed to save session",ex);
         }
     }
 
@@ -43,7 +45,7 @@ public sealed class SessionServiceImpl : ISessionService
         }
         catch (Exception ex)
         {
-            Logger.Error(ex, "Failed to restore session");
+            Logger.Error( "Failed to restore session",ex);
             return null;
         }
     }
@@ -59,7 +61,7 @@ public sealed class SessionServiceImpl : ISessionService
         }
         catch (Exception ex)
         {
-            Logger.Error(ex, "Failed to clear session");
+            Logger.Error("Failed to clear session", ex);
         }
     }
 

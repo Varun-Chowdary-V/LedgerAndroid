@@ -45,4 +45,5 @@ public static class DateExtensions
         // Adjust for Excel 1900 leap year bug
         return days >= 61 ? days + 1 : days;
     }
+
 }

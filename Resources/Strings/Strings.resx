@@ -1,52 +1,52 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <root>
-  <!-- ResX schema -->
-  <resheader name="version">
-    <value>2.0</value>
-  </resheader>
-  <resheader name="reader">
-    <value>System.Resources.ResXResourceReader</value>
-  </resheader>
-  <resheader name="writer">
-    <value>System.Resources.ResXResourceWriter</value>
-  </resheader>
-  <data name="LoginTitle" xml:space="merge">
+	<!-- ResX schema -->
+	<resheader name="version">
+		<value>2.0</value>
+	</resheader>
+	<resheader name="reader">
+		<value>System.Resources.ResXResourceReader</value>
+	</resheader>
+	<resheader name="writer">
+		<value>System.Resources.ResXResourceWriter</value>
+	</resheader>
+	<data name="LoginTitle" xml:space="preserve">
     <value>Login</value>
   </data>
-  <data pageName="Title" xml:space="merge">
+	<data name="Title" xml:space="preserve">
     <value>Ice Cream Shop Ledger</value>
   </data>
-  <data name="SearchPlaceholder" xml:space="merge">
+	<data name="SearchPlaceholder" xml:space="preserve">
     <value>Search...</value>
   </data>
-  <data name="NoDataFound" xml:space="merge">
+	<data name="NoDataFound" xml:space="preserve">
     <value>No data found</value>
   </data>
-  <data name="LastUpdated" xml:space="merge">
+	<data name="LastUpdated" xml:space="preserve">
     <value>Last updated: {0}</value>
   </data>
-  <data name="PaymentStatusPaid" xml:space="merge">
+	<data name="PaymentStatusPaid" xml:space="preserve">
     <value>Paid</value>
   </data>
-  <data name="PaymentStatusNotRecorded" xml:space="merge">
+	<data name="PaymentStatusNotRecorded" xml:space="preserve">
     <value>Not Recorded</value>
   </data>
-  <data name="DeliveryStatusDelivered" xml:space="merge">
+	<data name="DeliveryStatusDelivered" xml:space="preserve">
     <value>Delivered</value>
   </data>
-  <data name="DeliveryStatusNotDelivered" xml:space="merge">
+	<data name="DeliveryStatusNotDelivered" xml:space="preserve">
     <value>Not Delivered</value>
   </data>
-  <data name="GrnRequiredYes" xml:space="merge">
+	<data name="GrnRequiredYes" xml:space="preserve">
     <value>Yes</value>
   </data>
-  <data name="GrnRequiredNo" xml:space="merge">
+	<data name="GrnRequiredNo" xml:space="preserve">
     <value>No</value>
   </data>
-  <data name="BillCount" xml:space="merge">
+	<data name="BillCount" xml:space="preserve">
     <value>Bill Count: {0}</value>
   </data>
-  <data name="TotalSales" xml:space="merge">
+	<data name="TotalSales" xml:space="preserve">
     <value>Total Net Sales: {0}</value>
   </data>
 </root>

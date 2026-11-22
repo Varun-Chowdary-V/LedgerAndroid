@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="LedgerAndroid.Src.Views.AdminDashboardPage"
+             Title="Admin Dashboard">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="20" Spacing="20">
+
+            <Label Text="Admin Dashboard - Complete Access"
+                   FontSize="22"
+                   FontAttributes="Bold"
+                   TextColor="{StaticResource Primary}" />
+
+            <!-- Summary Cards Grid -->
+            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="15" RowSpacing="15">
+
+                <!-- Current Sales Card -->
+                <Frame Grid.Row="0" Grid.Column="0" Padding="15" CornerRadius="8" BackgroundColor="{StaticResource SecondaryContainer}">
+                    <VerticalStackLayout Spacing="5">
+                        <Label Text="Current Sales" FontSize="14" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                        <Label Text="{Binding TotalSalesCount, StringFormat='Count: {0}'}" FontSize="16" />
+                        <Label Text="{Binding TotalSalesDisplay}" FontSize="16" FontAttributes="Bold" />
+                    </VerticalStackLayout>
+                </Frame>
+
+                <!-- Sales History Card -->
+                <Frame Grid.Row="0" Grid.Column="1" Padding="15" CornerRadius="8" BackgroundColor="{StaticResource SecondaryContainer}">
+                    <VerticalStackLayout Spacing="5">
+                        <Label Text="Sales History" FontSize="14" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                        <Label Text="{Binding TotalHistoryCount, StringFormat='Count: {0}'}" FontSize="16" />
+                    </VerticalStackLayout>
+                </Frame>
+
+                <!-- Returns Card -->
+                <Frame Grid.Row="1" Grid.Column="0" Padding="15" CornerRadius="8" BackgroundColor="{StaticResource SecondaryContainer}">
+                    <VerticalStackLayout Spacing="5">
+                        <Label Text="Returns" FontSize="14" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                        <Label Text="{Binding TotalReturnsCount, StringFormat='Count: {0}'}" FontSize="16" />
+                    </VerticalStackLayout>
+                </Frame>
+
+                <!-- Amendments Card -->
+                <Frame Grid.Row="1" Grid.Column="1" Padding="15" CornerRadius="8" BackgroundColor="{StaticResource SecondaryContainer}">
+                    <VerticalStackLayout Spacing="5">
+                        <Label Text="Amendments" FontSize="14" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                        <Label Text="{Binding TotalAmendmentsCount, StringFormat='Count: {0}'}" FontSize="16" />
+                    </VerticalStackLayout>
+                </Frame>
+
+            </Grid>
+
+            <!-- Actions Section -->
+            <Frame Padding="15" CornerRadius="8">
+                <VerticalStackLayout Spacing="15">
+                    <Label Text="View-as Salesperson" FontSize="16" FontAttributes="Bold" />
+                    <Picker ItemsSource="{Binding Salespeople}"
+                            ItemDisplayBinding="{Binding CanonicalName}"
+                            SelectedItem="{Binding SelectedSalesperson}"
+                            Title="Select a salesperson to view..." />
+
+                    <Button Text="Open Salesperson Dashboard"
+                            IsEnabled="True"
+                            Command="{Binding ViewAsSalespersonCommand}"
+                            BackgroundColor="{StaticResource Secondary}"
+                            TextColor="White" />
+                </VerticalStackLayout>
+            </Frame>
+
+            <!-- Sync / Refresh Section -->
+            <Frame Padding="15" CornerRadius="8">
+                <VerticalStackLayout Spacing="10">
+                    <HorizontalStackLayout Spacing="10">
+                        <Button Text="Refresh from Mailbox"
+                                Command="{Binding ManualRefreshCommand}"
+                                BackgroundColor="{StaticResource Primary}"
+                                TextColor="White" />
+                        <ActivityIndicator IsRunning="{Binding IsBusy}"
+                                           IsVisible="{Binding IsBusy}"
+                                           Color="{StaticResource Primary}" />
+                    </HorizontalStackLayout>
+                    <Label Text="{Binding LastUpdated, StringFormat='Last updated: {0:g}'}"
+                           FontSize="12"
+                           TextColor="{StaticResource Gray600}" />
+                    <Label Text="{Binding ErrorMessage}"
+                           TextColor="Red"
+                           IsVisible="{Binding ErrorMessage, Converter={StaticResource StringIsNotNullOrEmptyConverter}}" />
+                </VerticalStackLayout>
+            </Frame>
+
+        </VerticalStackLayout>
+    </ScrollView>
+
+</ContentPage>

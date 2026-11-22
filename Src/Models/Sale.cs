@@ -1,11 +1,11 @@
 namespace LedgerAndroid.Src.Models;
 
-public sealed class Sale
+public class Sale
 {
     // Raw columns from workbook (A-Q, 17 columns)
     public string Month { get; init; } = string.Empty;
     public string SalespersonRaw { get; init; } = string.Empty; // Raw name from workbook
-    public string SalespersonCanonical { get; init; } = string.Empty; // Resolved via AliasService
+    public string SalespersonCanonical { get; set; } = string.Empty; // Resolved via AliasService
     public DateTime BillDate { get; init; }
     public string BillRefNo { get; init; } = string.Empty;
     public string PartyName { get; init; } = string.Empty;
@@ -32,8 +32,3 @@ public sealed class Sale
     public bool IsUnmatched => string.IsNullOrWhiteSpace(SalespersonCanonical);
 }
 
-// Same structure as Sale, just a different period label
-public sealed class SaleHistory : Sale
-{
-    // Inherits all properties from Sale
-}

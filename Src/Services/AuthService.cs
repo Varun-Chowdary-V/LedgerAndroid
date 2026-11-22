@@ -30,7 +30,7 @@ public sealed class AuthService : IAuthService
         return Task.FromResult(VerifyPassword(password, hash, salt));
     }
 
-    public string HashPassword(string password, out string salt)
+    public static string HashPassword(string password, out string salt)
     {
         // Generate a random salt
         salt = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
@@ -54,4 +54,5 @@ public sealed class AuthService : IAuthService
         var hash = pbkdf2.GetBytes(32);
         return Convert.ToBase64String(hash);
     }
+
 }

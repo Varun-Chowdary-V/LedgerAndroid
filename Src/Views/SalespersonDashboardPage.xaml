@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="LedgerAndroid.Src.Views.SalespersonDashboardPage"
+             Title="Salesperson Dashboard">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="20" Spacing="20">
+
+            <Label Text="{Binding SalespersonName, StringFormat='Welcome, {0}'}"
+                   FontSize="22"
+                   FontAttributes="Bold"
+                   TextColor="{StaticResource Primary}" />
+
+            <!-- Summary Cards -->
+            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="15" RowSpacing="15">
+
+                <!-- Sales Card -->
+                <Frame Grid.Row="0" Grid.Column="0" Padding="15" CornerRadius="8" BackgroundColor="{StaticResource SecondaryContainer}">
+                    <VerticalStackLayout Spacing="5">
+                        <Label Text="Your Sales" FontSize="14" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                        <Label Text="{Binding SalesCount, StringFormat='Bills: {0}'}" FontSize="16" />
+                        <Label Text="{Binding SalesAmountDisplay}" FontSize="16" FontAttributes="Bold" />
+                    </VerticalStackLayout>
+                </Frame>
+
+                <!-- Returns Card -->
+                <Frame Grid.Row="0" Grid.Column="1" Padding="15" CornerRadius="8" BackgroundColor="{StaticResource SecondaryContainer}">
+                    <VerticalStackLayout Spacing="5">
+                        <Label Text="Your Returns" FontSize="14" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                        <Label Text="{Binding ReturnsCount, StringFormat='Count: {0}'}" FontSize="16" />
+                        <Label Text="{Binding ReturnsAmountDisplay}" FontSize="16" FontAttributes="Bold" />
+                    </VerticalStackLayout>
+                </Frame>
+
+                <!-- Payment Status Card -->
+                <Frame Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Padding="15" CornerRadius="8" BackgroundColor="{StaticResource SecondaryContainer}">
+                    <VerticalStackLayout Spacing="5">
+                        <Label Text="Bill Payment Status" FontSize="14" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                        <HorizontalStackLayout Spacing="20">
+                            <Label Text="{Binding PaidBillsCount, StringFormat='Paid: {0}'}" FontSize="16" TextColor="Green" FontAttributes="Bold" />
+                            <Label Text="{Binding UnpaidBillsCount, StringFormat='Not Recorded: {0}'}" FontSize="16" TextColor="Orange" FontAttributes="Bold" />
+                        </HorizontalStackLayout>
+                    </VerticalStackLayout>
+                </Frame>
+
+            </Grid>
+
+            <ActivityIndicator IsRunning="{Binding IsBusy}"
+                               IsVisible="{Binding IsBusy}"
+                               Color="{StaticResource Primary}"
+                               HorizontalOptions="Center" />
+
+            <Label Text="{Binding ErrorMessage}"
+                   TextColor="Red"
+                   HorizontalOptions="Center"
+                   IsVisible="{Binding ErrorMessage, Converter={StaticResource StringIsNotNullOrEmptyConverter}}" />
+
+        </VerticalStackLayout>
+    </ScrollView>
+
+</ContentPage>

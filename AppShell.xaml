@@ -1,11 +1,19 @@
+<?xml version="1.0" encoding="utf-8" ?>
 <Shell
     x:Class="LedgerAndroid.AppShell"
-    xmlns:local="clr-namespace:LedgerAndroid"
-    Title="LedgerAndroid">
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:views="clr-namespace:LedgerAndroid.Src.Views"
+    Title="Sri Indira Marketing Ledger">
 
     <ShellContent
-        Title="Home"
-        ContentTemplate="{DataTemplate local:MainPage}"
-        Route="MainPage" />
+        Route="LoginPage"
+        ContentTemplate="{DataTemplate views:LoginPage}" />
+    <ShellContent
+        Route="AdminDashboard"
+        ContentTemplate="{DataTemplate views:AdminDashboardPage}" />
+    <ShellContent
+        Route="SalesDashboard"
+        ContentTemplate="{DataTemplate views:SalespersonDashboardPage}" />
 
 </Shell>

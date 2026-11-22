@@ -1,7 +1,9 @@
 using System.Text.Json;
 using LedgerAndroid.Src.Models;
+using LedgerAndroid.Src.Services;
+using LedgerAndroid.Src.Utility;
 
-public sealed class CacheServiceImpl : ICacheService
+public class CacheServiceImpl : ICacheService
 {
     private readonly string _cacheFilePath;
     private readonly string _timestampFilePath;
@@ -34,7 +36,7 @@ public sealed class CacheServiceImpl : ICacheService
         }
         catch (Exception ex)
         {
-            Logger.Error(ex, "Failed to load cached workbook");
+            Logger.Error( "Failed to load cached workbook",ex);
             return null;
         }
     }
@@ -50,7 +52,7 @@ public sealed class CacheServiceImpl : ICacheService
         }
         catch (Exception ex)
         {
-            Logger.Error(ex, "Failed to save cached workbook");
+            Logger.Error("Failed to save cached workbook", ex);
         }
     }
 
@@ -84,12 +86,12 @@ public sealed class CacheServiceImpl : ICacheService
         }
         catch (Exception ex)
         {
-            Logger.Error(ex, "Failed to clear cache");
+            Logger.Error( "Failed to clear cache",ex);
         }
     }
 
     private async Task SaveTimestampAsync(DateTime timestamp)
     {
-        await File.WriteAllTextAsync(_timestampFilePath, timestamp.ToString("o", System.Globalization.CultureInfo.InvariantCulture), ct);
+        await File.WriteAllTextAsync(_timestampFilePath, timestamp.ToString("o", System.Globalization.CultureInfo.InvariantCulture));
     }
 }

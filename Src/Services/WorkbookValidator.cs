@@ -1,10 +1,12 @@
 namespace LedgerAndroid.Src.Services;
 
 using ClosedXML.Excel;
+using LedgerAndroid.Src.Models;
+using LedgerAndroid.Src.Utility;
 
 public sealed class WorkbookValidator : IWorkbookValidator
 {
-    public ValidationResult Validate(Workbook workbook)
+    public ValidationResult Validate(Workbook workbook, PaymentStatus paymentStatus)
     {
         var result = new ValidationResult { IsValid = true };
 
@@ -61,14 +63,14 @@ public sealed class WorkbookValidator : IWorkbookValidator
         // Warn if most payment statuses are Not Recorded
         var totalBills = workbook.Sales.Count + workbook.SalesHistory.Count + workbook.Returns.Count;
         var paidBills = workbook.Sales.Count(s => s.PaymentStatus == PaymentStatus.Paid)
-                      + workbook.SalesHistory.Count(s => s.PaymentStatus == PaymentStatus.Paid)
-                      + workbook.Returns.Count(r => r is { PaymentStatus: PaymentStatus.Paid });
+                      + workbook.SalesHistory.Count(s => s.PaymentStatus == PaymentStatus.Paid);
 
-        if (totalBills > 0 && (paidBills / (double)totalBills) < 0.01m)
+        if (totalBills > 0 && (paidBills / totalBills) < 0.01m)
         {
-            result.Warnings.Add("⚠ Most bills have Payment Status 'Not Recorded' — this is normal. Fill in Payment Date + Amount to show 'Paid'.");
+            result.Warnings.Add("Most bills have Payment Status 'Not Recorded' — this is normal. Fill in Payment Date + Amount to show 'Paid'.");
         }
 
         return result;
     }
+
 }

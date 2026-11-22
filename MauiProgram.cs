@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using LedgerAndroid.Src.Services;
 using LedgerAndroid.Src.Models;
+using LedgerAndroid.Src.ViewModels;
 using Microsoft.Maui;
 using Microsoft.Maui.Hosting;
 
@@ -10,9 +11,18 @@ public static class MauiProgram
 {
     public static MauiApp CreateMauiApp()
     {
+        var salt = "";
+        BuildConfig.Users[0] = new User
+        {
+            Username = "adminLedger",
+            Role = Role.Admin,
+            PasswordHash = AuthService.HashPassword("Admin@ledger@123", out salt),
+            Salt = salt
+        };
+
         var builder = MauiApp.CreateBuilder();
-        builder
-            .UseMauiApp<AppShell>()
+        _ = builder
+            .UseMauiApp<App>()
             .ConfigureFonts(fonts =>
             {
                 fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular");
@@ -23,27 +33,22 @@ public static class MauiProgram
         // Register SQLite not needed since we use Excel parsing only
 
         // Register utility services
-        builder.Services.AddSingleton<ILoggerFactory>(SLogFactory());
-        builder.Services.AddSingleton<Logger>();
+        builder.Services.AddSingleton(SLogFactory());
 
         // Register core services
-        builder.Services.AddSingleton<IMailService, MailServiceImpl>();
+        //builder.Services.AddSingleton<IMailService>(s => new MailServiceImpl(BuildConfig.ImapUsername, BuildConfig.ImapPassword));
+        builder.Services.AddSingleton<IMailService>(s => new DemoFileMailServiceImpl());
         builder.Services.AddSingleton<IWorkbookParser, WorkbookParser>();
         builder.Services.AddSingleton<IWorkbookValidator, WorkbookValidator>();
         builder.Services.AddSingleton<ICacheService, CacheServiceImpl>();
-        builder.Services.AddSingleton<IAliasService, AliasService>();
+        builder.Services.AddSingleton<IAliasService>(s => new AliasService(BuildConfig.Salespeople));
         builder.Services.AddSingleton<ISalesService, SalesService>();
-        builder.Services.AddSingleton<IAuthService, AuthService>();
+        builder.Services.AddSingleton<IAuthService>(s => new AuthService(BuildConfig.Users));
         builder.Services.AddSingleton<ISessionService, SessionServiceImpl>();
 
-        // Register models
-        builder.Services.AddSingleton<Role>();
-        builder.Services.AddSingleton<PaymentStatus>();
-        builder.Services.AddSingleton<DeliveryStatus>();
-        builder.Services.AddSingleton<GrnRequired>();
-
-        builder.Services.AddSingleton<User[]>(BuildConfig.Users);
-        builder.Services.AddSingleton<Salesperson[]>(BuildConfig.Salespeople);
+        builder.Services.AddTransient<LoginViewModel>();
+        builder.Services.AddTransient<AdminDashboardViewModel>();
+        builder.Services.AddTransient<SalespersonDashboardViewModel>();
 
         return builder.Build();
     }
