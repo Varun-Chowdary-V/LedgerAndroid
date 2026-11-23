@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:views="clr-namespace:LedgerAndroid.Src.Views"
              x:Class="LedgerAndroid.Src.Views.AdminDashboardPage"
              Title="Admin Dashboard">
 
@@ -11,6 +12,9 @@
                    FontSize="22"
                    FontAttributes="Bold"
                    TextColor="{StaticResource Primary}" />
+
+            <!-- Period filter (applies to Sales, Returns, Amendments) -->
+            <views:PeriodFilterView BindingContext="{Binding Period}" />
 
             <!-- Summary Cards Grid -->
             <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="15" RowSpacing="15">
@@ -60,7 +64,6 @@
                             Title="Select a salesperson to view..." />
 
                     <Button Text="Open Salesperson Dashboard"
-                            IsEnabled="True"
                             Command="{Binding ViewAsSalespersonCommand}"
                             BackgroundColor="{StaticResource Secondary}"
                             TextColor="White" />
@@ -87,6 +90,9 @@
                            IsVisible="{Binding ErrorMessage, Converter={StaticResource StringIsNotNullOrEmptyConverter}}" />
                 </VerticalStackLayout>
             </Frame>
+
+            <!-- Transactions (Sales / Returns / Amendments) -->
+            <views:TransactionsView BindingContext="{Binding Transactions}" />
 
         </VerticalStackLayout>
     </ScrollView>

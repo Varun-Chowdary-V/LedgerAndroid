@@ -59,8 +59,11 @@ public class LoginViewModel : BaseViewModel
             }
             else
             {
-                await Shell.Current.GoToAsync($"//SalesDashboard");
+                await Shell.Current.GoToAsync("//SalesDashboard", new Dictionary<string, object> { ["Reset"] = true });
             }
+
+            // Show the hamburger-menu entries for this role AFTER navigation
+            (Shell.Current as LedgerAndroid.AppShell)?.ApplyRole(user);
         }
         else
         {

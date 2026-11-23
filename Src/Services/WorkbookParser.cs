@@ -50,9 +50,12 @@ public sealed class WorkbookParser : IWorkbookParser
         return result;
     }
 
+    private static IXLWorksheet? GetSheet(XLWorkbook workbook, string name) =>
+        workbook.TryGetWorksheet(name, out var sheet) ? sheet : null;
+
     private List<Sale> ParseSalesSheet(XLWorkbook workbook, string sheetName, bool isHistory, CancellationToken ct)
     {
-        var sheet = workbook.Worksheet(sheetName);
+        var sheet = GetSheet(workbook, sheetName);
         if (sheet == null)
         {
             Logger.Warning($"Sheet '{sheetName}' not found");
@@ -89,23 +92,23 @@ public sealed class WorkbookParser : IWorkbookParser
     {
         try
         {
-            var month = sheet.Cell(row, Constants.Month + 1).GetString();
-            var salespersonRaw = sheet.Cell(row, Constants.SalespersonName + 1).GetString();
-            var billDateObj = sheet.Cell(row, Constants.BillDate + 1).Value;
-            var billRefNo = sheet.Cell(row, Constants.BillRefNo + 1).GetString();
-            var partyName = sheet.Cell(row, Constants.PartyName + 1).GetString();
-            var netSalesObj = sheet.Cell(row, Constants.NetSales + 1).Value;
-            var crAdjObj = sheet.Cell(row, Constants.CrAdj + 1).Value;
-            var deliveryStatusRaw = sheet.Cell(row, Constants.DeliveryStatus + 1).GetString();
-            var grnRequiredRaw = sheet.Cell(row, Constants.GrnRequired + 1).GetString();
-            var grnNumber = sheet.Cell(row, Constants.GrnNumber + 1).GetString();
-            var grnDateObj = sheet.Cell(row, Constants.GrnDate + 1).Value;
-            var grnAmountObj = sheet.Cell(row, Constants.GrnAmount + 1).Value;
-            var poNumber = sheet.Cell(row, Constants.PoNumber + 1).GetString();
-            var paymentDateObj = sheet.Cell(row, Constants.PaymentDate + 1).Value;
-            var paymentAmountObj = sheet.Cell(row, Constants.PaymentAmount + 1).Value;
-            var damageObj = sheet.Cell(row, Constants.Damage + 1).Value;
-            var remarks = sheet.Cell(row, Constants.Remarks + 1).GetString();
+            var month = sheet.Cell(row, SheetColumns.Month + 1).GetString();
+            var salespersonRaw = sheet.Cell(row, SheetColumns.SalespersonName + 1).GetString();
+            var billDateObj = sheet.Cell(row, SheetColumns.BillDate + 1).Value;
+            var billRefNo = sheet.Cell(row, SheetColumns.BillRefNo + 1).GetString();
+            var partyName = sheet.Cell(row, SheetColumns.PartyName + 1).GetString();
+            var netSalesObj = sheet.Cell(row, SheetColumns.NetSales + 1).Value;
+            var crAdjObj = sheet.Cell(row, SheetColumns.CrAdj + 1).Value;
+            var deliveryStatusRaw = sheet.Cell(row, SheetColumns.DeliveryStatus + 1).GetString();
+            var grnRequiredRaw = sheet.Cell(row, SheetColumns.GrnRequired + 1).GetString();
+            var grnNumber = sheet.Cell(row, SheetColumns.GrnNumber + 1).GetString();
+            var grnDateObj = sheet.Cell(row, SheetColumns.GrnDate + 1).Value;
+            var grnAmountObj = sheet.Cell(row, SheetColumns.GrnAmount + 1).Value;
+            var poNumber = sheet.Cell(row, SheetColumns.PoNumber + 1).GetString();
+            var paymentDateObj = sheet.Cell(row, SheetColumns.PaymentDate + 1).Value;
+            var paymentAmountObj = sheet.Cell(row, SheetColumns.PaymentAmount + 1).Value;
+            var damageObj = sheet.Cell(row, SheetColumns.Damage + 1).Value;
+            var remarks = sheet.Cell(row, SheetColumns.Remarks + 1).GetString();
 
             // Skip completely empty rows
             if (string.IsNullOrWhiteSpace(month) &&
@@ -115,8 +118,6 @@ public sealed class WorkbookParser : IWorkbookParser
                 return null;
 
             var billDate = ParseDateValue(billDateObj);
-            if (billDate == DateTime.MinValue)
-                billDate = DateTime.Today; // fallback
 
             return new Sale
             {
@@ -149,7 +150,7 @@ public sealed class WorkbookParser : IWorkbookParser
 
     private List<Return> ParseReturnsSheet(XLWorkbook workbook, CancellationToken ct)
     {
-        var sheet = workbook.Worksheet(Constants.ReturnSheetName);
+        var sheet = GetSheet(workbook, Constants.ReturnSheetName);
         if (sheet == null)
         {
             Logger.Warning($"Sheet '{Constants.ReturnSheetName}' not found");
@@ -179,13 +180,13 @@ public sealed class WorkbookParser : IWorkbookParser
     {
         try
         {
-            var month = sheet.Cell(row, Constants.ReturnMonth + 1).GetString();
-            var salespersonRaw = sheet.Cell(row, Constants.ReturnSalespersonName + 1).GetString();
-            var billDateObj = sheet.Cell(row, Constants.ReturnBillDate + 1).Value;
-            var billRefNo = sheet.Cell(row, Constants.ReturnBillRefNo + 1).GetString();
-            var partyName = sheet.Cell(row, Constants.ReturnPartyName + 1).GetString();
-            var netSalesObj = sheet.Cell(row, Constants.ReturnNetSales + 1).Value;
-            var reason = sheet.Cell(row, Constants.ReturnReason + 1).GetString();
+            var month = sheet.Cell(row, SheetColumns.ReturnMonth + 1).GetString();
+            var salespersonRaw = sheet.Cell(row, SheetColumns.ReturnSalespersonName + 1).GetString();
+            var billDateObj = sheet.Cell(row, SheetColumns.ReturnBillDate + 1).Value;
+            var billRefNo = sheet.Cell(row, SheetColumns.ReturnBillRefNo + 1).GetString();
+            var partyName = sheet.Cell(row, SheetColumns.ReturnPartyName + 1).GetString();
+            var netSalesObj = sheet.Cell(row, SheetColumns.ReturnNetSales + 1).Value;
+            var reason = sheet.Cell(row, SheetColumns.ReturnReason + 1).GetString();
 
             if (string.IsNullOrWhiteSpace(month) &&
                 string.IsNullOrWhiteSpace(salespersonRaw) &&
@@ -193,8 +194,6 @@ public sealed class WorkbookParser : IWorkbookParser
                 return null;
 
             var billDate = ParseDateValue(billDateObj);
-            if (billDate == DateTime.MinValue)
-                billDate = DateTime.Today;
 
             return new Return
             {
@@ -217,7 +216,7 @@ public sealed class WorkbookParser : IWorkbookParser
 
     private List<Amendment> ParseAmendmentsSheet(XLWorkbook workbook, CancellationToken ct)
     {
-        var sheet = workbook.Worksheet(Constants.AmendmentSheetName);
+        var sheet = GetSheet(workbook, Constants.AmendmentSheetName);
         if (sheet == null)
         {
             Logger.Warning($"Sheet '{Constants.AmendmentSheetName}' not found");
@@ -248,19 +247,21 @@ public sealed class WorkbookParser : IWorkbookParser
         try
         {
             // Amendment columns start at B (index 1 in 0-based, column 2 in 1-based)
-            var billDateObj = sheet.Cell(row, Constants.AmendmentBillDate + 1).Value;
-            var billRefNo = sheet.Cell(row, Constants.AmendmentBillRefNo + 1).GetString();
-            var partyName = sheet.Cell(row, Constants.AmendmentPartyName + 1).GetString();
-            var netSalesObj = sheet.Cell(row, Constants.AmendmentNetSales + 1).Value;
-            var amendmentText = sheet.Cell(row, Constants.AmendmentText + 1).GetString();
+            var billDateObj = sheet.Cell(row, SheetColumns.AmendmentBillDate + 1).Value;
+            var billRefNo = sheet.Cell(row, SheetColumns.AmendmentBillRefNo + 1).GetString();
+            var partyName = sheet.Cell(row, SheetColumns.AmendmentPartyName + 1).GetString();
+            var netSalesObj = sheet.Cell(row, SheetColumns.AmendmentNetSales + 1).Value;
+            var amendmentText = sheet.Cell(row, SheetColumns.AmendmentText + 1).GetString();
 
             if (string.IsNullOrWhiteSpace(billRefNo) &&
                 string.IsNullOrWhiteSpace(partyName))
                 return null;
 
+            // The Amendments sheet has a header row ("BillRefNo", "Party Name", ...) above the data
+            if (billRefNo.Trim().Equals("BillRefNo", StringComparison.OrdinalIgnoreCase))
+                return null;
+
             var billDate = ParseDateValue(billDateObj);
-            if (billDate == DateTime.MinValue)
-                billDate = DateTime.Today;
 
             return new Amendment
             {
@@ -278,29 +279,26 @@ public sealed class WorkbookParser : IWorkbookParser
         }
     }
 
-    private static DateTime ParseDateValue(XLCellValue value)
-    {
-        if (value.IsBlank)
-            return DateTime.MinValue;
-
-        if (value.TryConvert(out DateTime dt))
-            return dt;
-
-        return DateTime.MinValue;
-    }
+    private static DateTime ParseDateValue(XLCellValue value) =>
+        ParseNullableDateValue(value) ?? DateTime.MinValue;
 
     private static DateTime? ParseNullableDateValue(XLCellValue value)
     {
         if (value.IsBlank)
             return null;
 
-        if (value.TryConvert(out DateTime dt))
-            return dt;
+        if (value.IsDateTime)
+            return value.GetDateTime();
 
+        // Dates stored as plain numbers (Excel serials such as 45826); FromOADate handles Excel's 1900 quirk
         if (value.IsNumber)
-            return DateExtensions.FromExcelSerialNullable(Convert.ToDouble(value));
+        {
+            var serial = value.GetNumber();
+            return serial >= 1 ? DateTime.FromOADate(serial) : null;
+        }
 
-        if (value.TryGetText(out string str) && DateTime.TryParse(str, out var parsed))
+        if (value.IsText &&
+            DateTime.TryParse(value.GetText(), CultureInfo.GetCultureInfo("en-IN"), DateTimeStyles.None, out var parsed))
             return parsed;
 
         return null;

@@ -9,9 +9,8 @@ public partial class MainPage : ContentPage
         InitializeComponent();
     }
 
-    private void OnGetStartedClicked(object sender, EventArgs e)
+    private async void OnGetStartedClicked(object sender, EventArgs e)
     {
-        // Navigate to login or dashboard based on session state
-        Shell.Current.GoToAsync("//LoginPage");
+        await Shell.Current.GoToAsync("//LoginPage");
     }
 }

@@ -4,7 +4,7 @@
              xmlns:local="clr-namespace:LedgerAndroid"
              x:Class="LedgerAndroid.MainPage"
              Title="Ice Cream Shop Ledger"
-             BackgroundColor="{StaticResource PageBackgroundColor}">
+             BackgroundColor="{StaticResource White}">
 
     <VerticalStackLayout
         Spacing="25"
@@ -15,17 +15,16 @@
                FontSize="32"
                FontAttributes="Bold"
                HorizontalOptions="Center"
-               TextColor="{StaticResource PrimaryTextColor}" />
+               TextColor="{StaticResource Primary}" />
 
         <Label Text="Version 1 — Android Only"
                FontSize="18"
                HorizontalOptions="Center"
-               TextColor="{StaticResource SecondaryTextColor}" />
+               TextColor="{StaticResource Gray600}" />
 
         <Button Text="Get Started"
                 Clicked="OnGetStartedClicked"
-                HorizontalOptions="Center"
-                class="PrimaryButton" />
+                HorizontalOptions="Center" />
 
     </VerticalStackLayout>
 

@@ -42,6 +42,8 @@ public sealed class SalesFilter
     public int PageSize { get; init; } = 50;
     public string? SortColumn { get; init; }
     public bool SortAscending { get; init; } = true;
+    public DateTime? FromDate { get; internal set; }
+    public DateTime? ToDate { get; internal set; }
 }
 
 public sealed class ReturnFilter
@@ -55,6 +57,8 @@ public sealed class ReturnFilter
     public int PageSize { get; init; } = 50;
     public string? SortColumn { get; init; }
     public bool SortAscending { get; init; } = true;
+    public DateTime? FromDate { get; internal set; }
+    public DateTime? ToDate { get; internal set; }
 }
 
 public sealed class AmendmentFilter
@@ -67,6 +71,8 @@ public sealed class AmendmentFilter
     public int PageSize { get; init; } = 50;
     public string? SortColumn { get; init; }
     public bool SortAscending { get; init; } = true;
+    public DateTime? FromDate { get; internal set; }
+    public DateTime? ToDate { get; internal set; }
 }
 
 public sealed class PagedResult<T>

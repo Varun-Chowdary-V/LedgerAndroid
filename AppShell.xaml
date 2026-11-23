@@ -4,16 +4,57 @@
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:views="clr-namespace:LedgerAndroid.Src.Views"
-    Title="Sri Indira Marketing Ledger">
+    xmlns:local="clr-namespace:LedgerAndroid"
+    Title="Sri Indira Marketing Ledger"
+    FlyoutBehavior="Flyout">
 
+    <!-- Hamburger menu header: who is signed in -->
+    <Shell.FlyoutHeader>
+        <Grid BackgroundColor="{StaticResource Primary}"
+              Padding="20,40,20,20"
+              RowDefinitions="Auto,Auto,Auto"
+              RowSpacing="2">
+            <Label Grid.Row="0"
+                   Text="Sri Indira Marketing"
+                   TextColor="White"
+                   FontSize="18"
+                   FontAttributes="Bold" />
+            <Label Grid.Row="1"
+                   Text="{Binding UserDisplay, StringFormat='Signed in as {0}'}"
+                   TextColor="White"
+                   FontSize="13" />
+            <Label Grid.Row="2"
+                   Text="{Binding RoleDisplay}"
+                   TextColor="White"
+                   FontSize="12"
+                   Opacity="0.85" />
+        </Grid>
+    </Shell.FlyoutHeader>
+
+    <!-- Main landing page (shown first, no flyout) -->
+    <ShellContent x:Name="MainItem" Route="MainPage" ContentTemplate="{DataTemplate local:MainPage}" Shell.FlyoutBehavior="Disabled" />
+
+    <!-- Login: flyout is disabled on this page; item hidden once signed in -->
     <ShellContent
+        x:Name="LoginItem"
+        Title="Login"
         Route="LoginPage"
         ContentTemplate="{DataTemplate views:LoginPage}" />
+
+    <!-- Admin menu item (visible for Admin only) -->
     <ShellContent
+        x:Name="AdminItem"
+        Title="Admin Dashboard"
         Route="AdminDashboard"
         ContentTemplate="{DataTemplate views:AdminDashboardPage}" />
+
+    <!-- Salesperson menu item (visible for Salesperson only) -->
     <ShellContent
+        x:Name="SalesItem"
+        Title="My Dashboard"
         Route="SalesDashboard"
         ContentTemplate="{DataTemplate views:SalespersonDashboardPage}" />
+
+    <MenuItem Text="Logout" Clicked="OnLogoutClicked" />
 
 </Shell>

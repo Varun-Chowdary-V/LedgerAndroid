@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="LedgerAndroid.Src.Views.PeriodFilterView">
+
+    <!-- BindingContext must be a PeriodSelector: <views:PeriodFilterView BindingContext="{Binding Period}" /> -->
+    <Frame Padding="15" CornerRadius="8">
+        <VerticalStackLayout Spacing="10">
+            <Label Text="Period" FontSize="16" FontAttributes="Bold" />
+
+            <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="6">
+                <Button Grid.Column="0" Text="All time" Command="{Binding SelectAllTimeCommand}"
+                        FontSize="12" Padding="4" CornerRadius="8"
+                        BackgroundColor="{StaticResource Gray200}" TextColor="{StaticResource Gray900}">
+                    <Button.Triggers>
+                        <DataTrigger TargetType="Button" Binding="{Binding IsAllTimeMode}" Value="True">
+                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                            <Setter Property="TextColor" Value="White" />
+                        </DataTrigger>
+                    </Button.Triggers>
+                </Button>
+                <Button Grid.Column="1" Text="Monthly" Command="{Binding SelectMonthlyCommand}"
+                        FontSize="12" Padding="4" CornerRadius="8"
+                        BackgroundColor="{StaticResource Gray200}" TextColor="{StaticResource Gray900}">
+                    <Button.Triggers>
+                        <DataTrigger TargetType="Button" Binding="{Binding IsMonthlyMode}" Value="True">
+                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                            <Setter Property="TextColor" Value="White" />
+                        </DataTrigger>
+                    </Button.Triggers>
+                </Button>
+                <Button Grid.Column="2" Text="Fin. Year" Command="{Binding SelectFinancialYearCommand}"
+                        FontSize="12" Padding="4" CornerRadius="8"
+                        BackgroundColor="{StaticResource Gray200}" TextColor="{StaticResource Gray900}">
+                    <Button.Triggers>
+                        <DataTrigger TargetType="Button" Binding="{Binding IsFinancialYearMode}" Value="True">
+                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                            <Setter Property="TextColor" Value="White" />
+                        </DataTrigger>
+                    </Button.Triggers>
+                </Button>
+                <Button Grid.Column="3" Text="Custom" Command="{Binding SelectCustomCommand}"
+                        FontSize="12" Padding="4" CornerRadius="8"
+                        BackgroundColor="{StaticResource Gray200}" TextColor="{StaticResource Gray900}">
+                    <Button.Triggers>
+                        <DataTrigger TargetType="Button" Binding="{Binding IsCustomMode}" Value="True">
+                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                            <Setter Property="TextColor" Value="White" />
+                        </DataTrigger>
+                    </Button.Triggers>
+                </Button>
+            </Grid>
+
+            <!-- Monthly: current + previous months -->
+            <Picker IsVisible="{Binding IsMonthlyMode}"
+                    ItemsSource="{Binding MonthOptions}"
+                    ItemDisplayBinding="{Binding Label}"
+                    SelectedItem="{Binding SelectedMonth}"
+                    Title="Select month..." />
+
+            <!-- Financial year: current + previous FYs -->
+            <Picker IsVisible="{Binding IsFinancialYearMode}"
+                    ItemsSource="{Binding FinancialYearOptions}"
+                    ItemDisplayBinding="{Binding Label}"
+                    SelectedItem="{Binding SelectedFinancialYear}"
+                    Title="Select financial year..." />
+
+            <!-- Custom: From / To -->
+            <VerticalStackLayout IsVisible="{Binding IsCustomMode}" Spacing="8">
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                    <VerticalStackLayout Grid.Column="0">
+                        <Label Text="From" FontSize="12" TextColor="{StaticResource Gray600}" />
+                        <DatePicker Date="{Binding CustomFrom}" Format="dd MMM yyyy" />
+                    </VerticalStackLayout>
+                    <VerticalStackLayout Grid.Column="1">
+                        <Label Text="To" FontSize="12" TextColor="{StaticResource Gray600}" />
+                        <DatePicker Date="{Binding CustomTo}" Format="dd MMM yyyy" />
+                    </VerticalStackLayout>
+                </Grid>
+                <Button Text="Apply"
+                        Command="{Binding ApplyCustomRangeCommand}"
+                        BackgroundColor="{StaticResource Secondary}"
+                        TextColor="White" />
+                <Label Text="{Binding ValidationMessage}"
+                       TextColor="Red"
+                       FontSize="12"
+                       IsVisible="{Binding HasValidationMessage}" />
+            </VerticalStackLayout>
+
+            <Label Text="{Binding Description}"
+                   FontSize="12"
+                   TextColor="{StaticResource Gray600}" />
+        </VerticalStackLayout>
+    </Frame>
+</ContentView>

@@ -15,11 +15,17 @@ public class AdminDashboardViewModel : BaseViewModel
     private DateTime? _lastUpdated;
     private int _totalSalesCount;
     private int _totalHistoryCount;
-    private int _totalReturnsCount; 
+    private int _totalReturnsCount;
     private int _totalAmendmentsCount;
     private decimal _totalSalesAmount;
 
     public ObservableCollection<Salesperson> Salespeople { get; } = new();
+
+    /// <summary>All time / Monthly / Financial year / Custom filter (bound to PeriodFilterView).</summary>
+    public PeriodSelector Period { get; } = new();
+
+    /// <summary>Transactions list at the bottom of the page (Sales / Returns / Amendments).</summary>
+    public TransactionsList Transactions { get; }
 
     public Salesperson? SelectedSalesperson
     {
@@ -81,7 +87,10 @@ public class AdminDashboardViewModel : BaseViewModel
 
         LoadDataCommand = new Command(async () => await LoadDataAsync());
         ManualRefreshCommand = new Command(async () => await RefreshDataAsync());
-        ViewAsSalespersonCommand = new Command<Salesperson>(async (sp) => await ViewAsSalespersonAsync(sp));
+        ViewAsSalespersonCommand = new Command(async () => await ViewAsSalespersonAsync(SelectedSalesperson));
+
+        Transactions = new TransactionsList(_salesService, () => Period.Range, () => null); // null = all salespeople
+        Period.Changed += () => _ = LoadDataAsync();
 
         LoadSalespeople();
     }
@@ -95,6 +104,27 @@ public class AdminDashboardViewModel : BaseViewModel
         }
     }
 
+    // ---- Filter builders: apply the selected period to every filter type ----
+    // The service filters on DateFrom / DateTo.
+
+    private SalesFilter BuildSalesFilter()
+    {
+        var (from, to) = Period.Range;
+        return new SalesFilter { DateFrom = from, DateTo = to };
+    }
+
+    private ReturnFilter BuildReturnFilter()
+    {
+        var (from, to) = Period.Range;
+        return new ReturnFilter { DateFrom = from, DateTo = to };
+    }
+
+    private AmendmentFilter BuildAmendmentFilter()
+    {
+        var (from, to) = Period.Range;
+        return new AmendmentFilter { DateFrom = from, DateTo = to };
+    }
+
     public async Task LoadDataAsync()
     {
         IsBusy = true;
@@ -102,21 +132,23 @@ public class AdminDashboardViewModel : BaseViewModel
 
         try
         {
-            var salesTotals = await _salesService.GetSalesTotalsAsync(new SalesFilter());
-            var historyTotals = await _salesService.GetSalesHistoryTotalsAsync(new SalesFilter());
-            var returnTotals = await _salesService.GetReturnsTotalsAsync(new ReturnFilter());
-            var amendmentTotals = await _salesService.GetAmendmentsTotalsAsync(new AmendmentFilter());
+            var salesTotals = await _salesService.GetSalesTotalsAsync(BuildSalesFilter());
+            var historyTotals = await _salesService.GetSalesHistoryTotalsAsync(BuildSalesFilter());
+            var returnTotals = await _salesService.GetReturnsTotalsAsync(BuildReturnFilter());
+            var amendmentTotals = await _salesService.GetAmendmentsTotalsAsync(BuildAmendmentFilter());
 
             TotalSalesCount = salesTotals.BillCount;
             TotalSalesAmount = salesTotals.NetSalesSum;
             TotalHistoryCount = historyTotals.BillCount;
             TotalReturnsCount = returnTotals.BillCount;
             TotalAmendmentsCount = amendmentTotals.BillCount;
+
+            await Transactions.ReloadAsync();
         }
         catch (Exception ex)
         {
             ErrorMessage = $"Failed to load admin summary: {ex.Message}";
-            Logger.Error("Admin summary error",ex);
+            Logger.Error("Admin summary error", ex);
         }
         finally
         {
@@ -145,7 +177,7 @@ public class AdminDashboardViewModel : BaseViewModel
         catch (Exception ex)
         {
             ErrorMessage = $"Refresh failed: {ex.Message}";
-            Logger.Error( "Refresh error",ex);
+            Logger.Error("Refresh error", ex);
         }
         finally
         {
@@ -153,36 +185,30 @@ public class AdminDashboardViewModel : BaseViewModel
         }
     }
 
-    private async Task ViewAsSalespersonAsync(Salesperson salesperson)
+    private async Task ViewAsSalespersonAsync(Salesperson? salesperson)
     {
-        IsBusy = true;
+        if (salesperson is null)
+        {
+            ErrorMessage = "Please select a salesperson first";
+            Logger.Info("No salesperson selected");
+            return;
+        }
+
         ErrorMessage = null;
 
         try
         {
-            var salespersonCanonical = salesperson.CanonicalName;
-            var salesFilter = new SalesFilter { SalespersonCanonical = salespersonCanonical };
-            var returnFilter = new ReturnFilter { SalespersonCanonical = salespersonCanonical };
-
-            var salesResult = await _salesService.GetSalesAsync(salesFilter);
-            var returnsResult = await _salesService.GetReturnsAsync(returnFilter);
-            int SalesCount = salesResult.TotalCount;
-            decimal SalesAmount = salesResult.Items.Sum(s => s.NetSales);
-
-            int ReturnsCount = returnsResult.TotalCount;
-            decimal ReturnsAmount = returnsResult.Items.Sum(r => r.NetSales);
-
-            // Navigate to salesperson dashboard with filtered data
-            await Shell.Current.GoToAsync($"//SalesDashboard");
+            // Pushed (relative) navigation so the Salesperson page gets a Back button / back arrow.
+            // Its view model receives the Salesperson via IQueryAttributable.
+            await Shell.Current.GoToAsync(SalespersonDashboardViewModel.ViewAsRoute, new Dictionary<string, object>
+            {
+                [SalespersonDashboardViewModel.SalespersonQueryKey] = salesperson
+            });
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"Failed to load salesperson dashboard: {ex.Message}";
+            ErrorMessage = $"Failed to open salesperson dashboard: {ex.Message}";
             Logger.Error("View-as salesperson error", ex);
-        }
-        finally
-        {
-            IsBusy = false;
         }
     }
 }
