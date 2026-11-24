@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using LedgerAndroid.Src.Services;
 using LedgerAndroid.Src.Models;
 using LedgerAndroid.Src.ViewModels;
+using LedgerAndroid.Src.Views;
 using Microsoft.Maui;
 using Microsoft.Maui.Hosting;
 
@@ -49,6 +50,8 @@ public static class MauiProgram
         builder.Services.AddTransient<LoginViewModel>();
         builder.Services.AddTransient<AdminDashboardViewModel>();
         builder.Services.AddTransient<SalespersonDashboardViewModel>();
+        builder.Services.AddTransient<DataEntryViewModel>();
+        builder.Services.AddTransient<DataEntryPage>();
 
         return builder.Build();
     }

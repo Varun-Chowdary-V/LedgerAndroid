@@ -9,20 +9,20 @@ public static class Constants
     public const string SearchKeyword = "sales register";
 
     // Workbook Sheet Names (exact from source)
-    public const string SalesSheetName = "Sales";
+    public const string SalesSheetName = "Sales 2024 to";
     public const string SalesHistorySheetName = "Sales 2024 to";
     public const string ReturnSheetName = "RETURN";
     public const string AmendmentSheetName = "Amindment";
 
     // Column counts
-    public const int SalesColumnCount = 17; // A-Q
-    public const int SalesHistoryColumnCount = 17; // A-Q
-    public const int ReturnColumnCount = 7; // A-G
+    public const int SalesColumnCount = 19; // A-S
+    public const int SalesHistoryColumnCount = 19; // A-S
+    public const int ReturnColumnCount = 8; // A-H
     public const int AmendmentColumnCount = 5; // B-F
 
     // Cache
-    public const string CacheFileName = "workbook_cache_v2.json";
-    public const string LastUpdatedFileName = "last_updated_v2.txt";
+    public const string CacheFileName = "workbook_cache_v5.json";
+    public const string LastUpdatedFileName = "last_updated_v5.txt";
 
     // Session
     public const string SessionKey = "ledger_session";
@@ -34,33 +34,36 @@ public static class Constants
 
 public static class SheetColumns
 {
-    // Sales / Sales History columns (A-Q, 17 columns)
-    public const int Month = 0;
-    public const int SalespersonName = 1;
-    public const int BillDate = 2;
-    public const int BillRefNo = 3;
-    public const int PartyName = 4;
-    public const int NetSales = 5;
-    public const int CrAdj = 6;
-    public const int DeliveryStatus = 7;
-    public const int GrnRequired = 8;
-    public const int GrnNumber = 9;
-    public const int GrnDate = 10;
-    public const int GrnAmount = 11;
-    public const int PoNumber = 12;
-    public const int PaymentDate = 13;
-    public const int PaymentAmount = 14;
-    public const int Damage = 15;
-    public const int Remarks = 16;
+    // Sales / Sales History columns (A-S, 19 columns with Salesperson ID column at C)
+    public const int Month = 0;              // A
+    public const int SalespersonName = 1;    // B
+    public const int SalespersonId = 2;      // C
+    public const int BillDate = 3;           // D
+    public const int BillRefNo = 4;          // E
+    public const int PartyName = 5;          // F
+    public const int NetSales = 6;           // G
+    public const int CrAdj = 7;             // H
+    public const int DeliveryStatus = 8;     // I
+    public const int GrnRequired = 9;        // J
+    public const int GrnNumber = 10;         // K
+    public const int GrnDate = 11;           // L
+    public const int GrnAmount = 12;         // M
+    public const int PoNumber = 13;          // N
+    public const int PaymentDate = 14;       // O
+    public const int PaymentAmount = 15;     // P
+    public const int Damage = 16;            // Q
+    public const int Remarks = 17;           // R
+    // Column S ("check") is ignored
 
-    // Return columns (A-G, 7 columns)
-    public const int ReturnMonth = 0;
-    public const int ReturnSalespersonName = 1;
-    public const int ReturnBillDate = 2;
-    public const int ReturnBillRefNo = 3;
-    public const int ReturnPartyName = 4;
-    public const int ReturnNetSales = 5;
-    public const int ReturnReason = 6;
+    // Return columns (A-H, 8 columns)
+    public const int ReturnMonth = 0;              // A
+    public const int ReturnSalespersonName = 1;    // B
+    public const int ReturnSalespersonId = 2;      // C
+    public const int ReturnBillDate = 3;           // D
+    public const int ReturnBillRefNo = 4;          // E
+    public const int ReturnPartyName = 5;          // F
+    public const int ReturnNetSales = 6;           // G
+    public const int ReturnReason = 7;             // H
 
     // Amendment columns (B-F, 5 columns) - Note: starts at B (index 1)
     public const int AmendmentBillDate = 1;

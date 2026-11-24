@@ -2,33 +2,35 @@ namespace LedgerAndroid.Src.Models;
 
 public class Sale
 {
-    // Raw columns from workbook (A-Q, 17 columns)
-    public string Month { get; init; } = string.Empty;
-    public string SalespersonRaw { get; init; } = string.Empty; // Raw name from workbook
-    public string SalespersonCanonical { get; set; } = string.Empty; // Resolved via AliasService
-    public DateTime BillDate { get; init; }
-    public string BillRefNo { get; init; } = string.Empty;
-    public string PartyName { get; init; } = string.Empty;
-    public decimal NetSales { get; init; }
-    public decimal CrAdj { get; init; }
-    public DeliveryStatus DeliveryStatus { get; init; }
-    public GrnRequired GrnRequired { get; init; }
-    public string GrnNumber { get; init; } = string.Empty;
-    public DateTime? GrnDate { get; init; }
-    public decimal? GrnAmount { get; init; }
-    public string PoNumber { get; init; } = string.Empty;
-    public DateTime? PaymentDate { get; init; }
-    public decimal? PaymentAmount { get; init; }
-    public decimal? Damage { get; init; }
-    public string Remarks { get; init; } = string.Empty;
+    // Raw columns from workbook (A-S, 19 columns)
+    public string Month { get; set; } = string.Empty;
+    public string SalespersonRaw { get; set; } = string.Empty; // Raw name from workbook
+    public string SalespersonId { get; set; } = string.Empty;  // e.g. "SMN00001"
+    public DateTime BillDate { get; set; }
+    public string BillRefNo { get; set; } = string.Empty;
+    public string PartyName { get; set; } = string.Empty;
+    public string PartyId { get; set; } = string.Empty;        // Generated deterministic ID
+    public decimal NetSales { get; set; }
+    public decimal CrAdj { get; set; }
+    public DeliveryStatus DeliveryStatus { get; set; }
+    public GrnRequired GrnRequired { get; set; }
+    public string GrnNumber { get; set; } = string.Empty;
+    public DateTime? GrnDate { get; set; }
+    public decimal? GrnAmount { get; set; }
+    public string PoNumber { get; set; } = string.Empty;
+    public DateTime? PaymentDate { get; set; }
+    public decimal? PaymentAmount { get; set; }
+    public decimal? Damage { get; set; }
+    public string Remarks { get; set; } = string.Empty;
 
     // Computed properties
-    public bool IsDuplicateBillRef { get; init; } = false;
+    public bool IsDuplicateBillRef { get; set; } = false;
     public PaymentStatus PaymentStatus =>
         PaymentDate.HasValue && PaymentAmount.HasValue && PaymentAmount.Value > 0
             ? PaymentStatus.Paid
             : PaymentStatus.NotRecorded;
 
-    public bool IsUnmatched => string.IsNullOrWhiteSpace(SalespersonCanonical);
-}
+    public bool IsUnmatched => string.IsNullOrWhiteSpace(SalespersonId);
 
+    public string LookupDisplay => $"{BillRefNo} - {PartyName} ({NetSales:C0}) [{PaymentStatus}]";
+}

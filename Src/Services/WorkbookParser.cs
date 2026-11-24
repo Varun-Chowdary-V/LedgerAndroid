@@ -23,7 +23,10 @@ public sealed class WorkbookParser : IWorkbookParser
         {
             // Parse each required sheet
             var sales = ParseSalesSheet(workbook, Constants.SalesSheetName, false, ct);
-            var history = ParseSalesSheet(workbook, Constants.SalesHistorySheetName, true, ct);
+            var history = string.Equals(Constants.SalesSheetName, Constants.SalesHistorySheetName, StringComparison.OrdinalIgnoreCase)
+                ? new List<Sale>()
+                : ParseSalesSheet(workbook, Constants.SalesHistorySheetName, true, ct);
+
             var returns = ParseReturnsSheet(workbook, ct);
             var amendments = ParseAmendmentsSheet(workbook, ct);
 
@@ -44,7 +47,6 @@ public sealed class WorkbookParser : IWorkbookParser
             Logger.Error("Workbook parse failed", ex);
             result.IsValid = false;
             result.ValidationError = ex.Message;
-
         }
 
         return result;
@@ -52,6 +54,62 @@ public sealed class WorkbookParser : IWorkbookParser
 
     private static IXLWorksheet? GetSheet(XLWorkbook workbook, string name) =>
         workbook.TryGetWorksheet(name, out var sheet) ? sheet : null;
+
+    private sealed class SalesColumnMap
+    {
+        public int MonthCol { get; init; } = 1;
+        public int SalespersonNameCol { get; init; } = 2;
+        public int SalespersonIdCol { get; init; } = 3; // 0 if not present
+        public int BillDateCol { get; init; } = 4;
+        public int BillRefNoCol { get; init; } = 5;
+        public int PartyNameCol { get; init; } = 6;
+        public int NetSalesCol { get; init; } = 7;
+        public int CrAdjCol { get; init; } = 8;
+        public int DeliveryStatusCol { get; init; } = 9;
+        public int GrnRequiredCol { get; init; } = 10;
+        public int GrnNumberCol { get; init; } = 11;
+        public int GrnDateCol { get; init; } = 12;
+        public int GrnAmountCol { get; init; } = 13;
+        public int PoNumberCol { get; init; } = 14;
+        public int PaymentDateCol { get; init; } = 15;
+        public int PaymentAmountCol { get; init; } = 16;
+        public int DamageCol { get; init; } = 17;
+        public int RemarksCol { get; init; } = 18;
+
+        public static SalesColumnMap Detect(IXLWorksheet sheet)
+        {
+            // Check if column 3 (C) has "ID" in header
+            var col3Header = sheet.Cell(1, 3).GetString().Trim().ToUpperInvariant();
+            if (col3Header.Contains("ID"))
+            {
+                // Standard 19-column layout with explicit Salesperson ID column
+                return new SalesColumnMap();
+            }
+
+            // Fallback 18-column layout (e.g. Sales sheet where col 3 is Bill Date)
+            return new SalesColumnMap
+            {
+                MonthCol = 1,
+                SalespersonNameCol = 2,
+                SalespersonIdCol = 0, // extracted from SalespersonName
+                BillDateCol = 3,
+                BillRefNoCol = 4,
+                PartyNameCol = 5,
+                NetSalesCol = 6,
+                CrAdjCol = 7,
+                DeliveryStatusCol = 8,
+                GrnRequiredCol = 9,
+                GrnNumberCol = 10,
+                GrnDateCol = 11,
+                GrnAmountCol = 12,
+                PoNumberCol = 13,
+                PaymentDateCol = 14,
+                PaymentAmountCol = 15,
+                DamageCol = 16,
+                RemarksCol = 17
+            };
+        }
+    }
 
     private List<Sale> ParseSalesSheet(XLWorkbook workbook, string sheetName, bool isHistory, CancellationToken ct)
     {
@@ -62,7 +120,7 @@ public sealed class WorkbookParser : IWorkbookParser
             return new List<Sale>();
         }
 
-        // CRITICAL: Use LastRowUsed() to skip the ~1M blank formatted rows
+        // CRITICAL: Use LastRowUsed() to skip blank formatted rows
         var lastRow = sheet.LastRowUsed();
         if (lastRow == null)
         {
@@ -73,14 +131,15 @@ public sealed class WorkbookParser : IWorkbookParser
         var rowCount = lastRow.RowNumber();
         Logger.Info($"Sheet '{sheetName}': reading {rowCount} rows (last used row)");
 
-        var list = new List<Sale>(rowCount > 0 ? rowCount - 1 : 0); // -1 for header
+        var colMap = SalesColumnMap.Detect(sheet);
+        var list = new List<Sale>(rowCount > 0 ? rowCount - 1 : 0);
 
         // Skip header row (row 1), start from row 2
         for (int row = 2; row <= rowCount; row++)
         {
             ct.ThrowIfCancellationRequested();
 
-            var sale = ParseSaleRow(sheet, row, isHistory);
+            var sale = ParseSaleRow(sheet, row, colMap, isHistory);
             if (sale != null)
                 list.Add(sale);
         }
@@ -88,45 +147,55 @@ public sealed class WorkbookParser : IWorkbookParser
         return list;
     }
 
-    private Sale? ParseSaleRow(IXLWorksheet sheet, int row, bool isHistory)
+    private Sale? ParseSaleRow(IXLWorksheet sheet, int row, SalesColumnMap cols, bool isHistory)
     {
         try
         {
-            var month = sheet.Cell(row, SheetColumns.Month + 1).GetString();
-            var salespersonRaw = sheet.Cell(row, SheetColumns.SalespersonName + 1).GetString();
-            var billDateObj = sheet.Cell(row, SheetColumns.BillDate + 1).Value;
-            var billRefNo = sheet.Cell(row, SheetColumns.BillRefNo + 1).GetString();
-            var partyName = sheet.Cell(row, SheetColumns.PartyName + 1).GetString();
-            var netSalesObj = sheet.Cell(row, SheetColumns.NetSales + 1).Value;
-            var crAdjObj = sheet.Cell(row, SheetColumns.CrAdj + 1).Value;
-            var deliveryStatusRaw = sheet.Cell(row, SheetColumns.DeliveryStatus + 1).GetString();
-            var grnRequiredRaw = sheet.Cell(row, SheetColumns.GrnRequired + 1).GetString();
-            var grnNumber = sheet.Cell(row, SheetColumns.GrnNumber + 1).GetString();
-            var grnDateObj = sheet.Cell(row, SheetColumns.GrnDate + 1).Value;
-            var grnAmountObj = sheet.Cell(row, SheetColumns.GrnAmount + 1).Value;
-            var poNumber = sheet.Cell(row, SheetColumns.PoNumber + 1).GetString();
-            var paymentDateObj = sheet.Cell(row, SheetColumns.PaymentDate + 1).Value;
-            var paymentAmountObj = sheet.Cell(row, SheetColumns.PaymentAmount + 1).Value;
-            var damageObj = sheet.Cell(row, SheetColumns.Damage + 1).Value;
-            var remarks = sheet.Cell(row, SheetColumns.Remarks + 1).GetString();
+            var month = sheet.Cell(row, cols.MonthCol).GetString();
+            var salespersonRaw = sheet.Cell(row, cols.SalespersonNameCol).GetString();
+            var salespersonId = cols.SalespersonIdCol > 0 ? sheet.Cell(row, cols.SalespersonIdCol).GetString().Trim() : string.Empty;
+
+            if (string.IsNullOrWhiteSpace(salespersonId))
+            {
+                salespersonId = IdGenerator.ExtractSalespersonId(salespersonRaw);
+            }
+
+            var billDateObj = sheet.Cell(row, cols.BillDateCol).Value;
+            var billRefNo = sheet.Cell(row, cols.BillRefNoCol).GetString();
+            var partyNameRaw = sheet.Cell(row, cols.PartyNameCol).GetString();
+            var netSalesObj = sheet.Cell(row, cols.NetSalesCol).Value;
+            var crAdjObj = sheet.Cell(row, cols.CrAdjCol).Value;
+            var deliveryStatusRaw = sheet.Cell(row, cols.DeliveryStatusCol).GetString();
+            var grnRequiredRaw = sheet.Cell(row, cols.GrnRequiredCol).GetString();
+            var grnNumber = sheet.Cell(row, cols.GrnNumberCol).GetString();
+            var grnDateObj = sheet.Cell(row, cols.GrnDateCol).Value;
+            var grnAmountObj = sheet.Cell(row, cols.GrnAmountCol).Value;
+            var poNumber = sheet.Cell(row, cols.PoNumberCol).GetString();
+            var paymentDateObj = sheet.Cell(row, cols.PaymentDateCol).Value;
+            var paymentAmountObj = sheet.Cell(row, cols.PaymentAmountCol).Value;
+            var damageObj = sheet.Cell(row, cols.DamageCol).Value;
+            var remarks = sheet.Cell(row, cols.RemarksCol).GetString();
 
             // Skip completely empty rows
             if (string.IsNullOrWhiteSpace(month) &&
                 string.IsNullOrWhiteSpace(salespersonRaw) &&
                 string.IsNullOrWhiteSpace(billRefNo) &&
-                string.IsNullOrWhiteSpace(partyName))
+                string.IsNullOrWhiteSpace(partyNameRaw))
                 return null;
 
             var billDate = ParseDateValue(billDateObj);
+            var cleanPartyName = IdGenerator.CleanPartyName(partyNameRaw);
+            var partyId = IdGenerator.GeneratePartyId(partyNameRaw);
 
             return new Sale
             {
                 Month = month.Trim(),
                 SalespersonRaw = salespersonRaw.Trim(),
-                SalespersonCanonical = string.Empty, // Will be resolved by AliasService
+                SalespersonId = salespersonId,
                 BillDate = billDate,
                 BillRefNo = billRefNo.Trim(),
-                PartyName = partyName.Trim(),
+                PartyName = string.IsNullOrWhiteSpace(cleanPartyName) ? partyNameRaw.Trim() : cleanPartyName,
+                PartyId = partyId,
                 NetSales = ParseDecimalValue(netSalesObj),
                 CrAdj = ParseDecimalValue(crAdjObj),
                 DeliveryStatus = deliveryStatusRaw.ToDeliveryStatus(),
@@ -182,9 +251,16 @@ public sealed class WorkbookParser : IWorkbookParser
         {
             var month = sheet.Cell(row, SheetColumns.ReturnMonth + 1).GetString();
             var salespersonRaw = sheet.Cell(row, SheetColumns.ReturnSalespersonName + 1).GetString();
+            var salespersonId = sheet.Cell(row, SheetColumns.ReturnSalespersonId + 1).GetString().Trim();
+
+            if (string.IsNullOrWhiteSpace(salespersonId))
+            {
+                salespersonId = IdGenerator.ExtractSalespersonId(salespersonRaw);
+            }
+
             var billDateObj = sheet.Cell(row, SheetColumns.ReturnBillDate + 1).Value;
             var billRefNo = sheet.Cell(row, SheetColumns.ReturnBillRefNo + 1).GetString();
-            var partyName = sheet.Cell(row, SheetColumns.ReturnPartyName + 1).GetString();
+            var partyNameRaw = sheet.Cell(row, SheetColumns.ReturnPartyName + 1).GetString();
             var netSalesObj = sheet.Cell(row, SheetColumns.ReturnNetSales + 1).Value;
             var reason = sheet.Cell(row, SheetColumns.ReturnReason + 1).GetString();
 
@@ -194,15 +270,18 @@ public sealed class WorkbookParser : IWorkbookParser
                 return null;
 
             var billDate = ParseDateValue(billDateObj);
+            var cleanPartyName = IdGenerator.CleanPartyName(partyNameRaw);
+            var partyId = IdGenerator.GeneratePartyId(partyNameRaw);
 
             return new Return
             {
                 Month = month.Trim(),
                 SalespersonRaw = salespersonRaw.Trim(),
-                SalespersonCanonical = string.Empty,
+                SalespersonId = salespersonId,
                 BillDate = billDate,
                 BillRefNo = billRefNo.Trim(),
-                PartyName = partyName.Trim(),
+                PartyName = string.IsNullOrWhiteSpace(cleanPartyName) ? partyNameRaw.Trim() : cleanPartyName,
+                PartyId = partyId,
                 NetSales = ParseDecimalValue(netSalesObj),
                 Reason = reason.Trim()
             };
@@ -249,12 +328,12 @@ public sealed class WorkbookParser : IWorkbookParser
             // Amendment columns start at B (index 1 in 0-based, column 2 in 1-based)
             var billDateObj = sheet.Cell(row, SheetColumns.AmendmentBillDate + 1).Value;
             var billRefNo = sheet.Cell(row, SheetColumns.AmendmentBillRefNo + 1).GetString();
-            var partyName = sheet.Cell(row, SheetColumns.AmendmentPartyName + 1).GetString();
+            var partyNameRaw = sheet.Cell(row, SheetColumns.AmendmentPartyName + 1).GetString();
             var netSalesObj = sheet.Cell(row, SheetColumns.AmendmentNetSales + 1).Value;
             var amendmentText = sheet.Cell(row, SheetColumns.AmendmentText + 1).GetString();
 
             if (string.IsNullOrWhiteSpace(billRefNo) &&
-                string.IsNullOrWhiteSpace(partyName))
+                string.IsNullOrWhiteSpace(partyNameRaw))
                 return null;
 
             // The Amendments sheet has a header row ("BillRefNo", "Party Name", ...) above the data
@@ -262,12 +341,15 @@ public sealed class WorkbookParser : IWorkbookParser
                 return null;
 
             var billDate = ParseDateValue(billDateObj);
+            var cleanPartyName = IdGenerator.CleanPartyName(partyNameRaw);
+            var partyId = IdGenerator.GeneratePartyId(partyNameRaw);
 
             return new Amendment
             {
                 BillDate = billDate,
                 BillRefNo = billRefNo.Trim(),
-                PartyName = partyName.Trim(),
+                PartyName = string.IsNullOrWhiteSpace(cleanPartyName) ? partyNameRaw.Trim() : cleanPartyName,
+                PartyId = partyId,
                 NetSales = ParseDecimalValue(netSalesObj),
                 AmendmentText = amendmentText.Trim()
             };
@@ -319,13 +401,11 @@ public sealed class WorkbookParser : IWorkbookParser
                 return d;
 
             return 0m;
-
         }
         catch (Exception)
         {
         }
-            return 0m;
-        
+        return 0m;
     }
 
     private static decimal? ParseNullableDecimalValue(XLCellValue value)
@@ -341,13 +421,10 @@ public sealed class WorkbookParser : IWorkbookParser
             if (value.IsText &&
                 decimal.TryParse(value.GetText(), NumberStyles.Any, CultureInfo.InvariantCulture, out var d))
                 return d;
-
-
         }
         catch (Exception)
         {
         }
-        
         return null;
     }
 
@@ -372,8 +449,6 @@ public sealed class WorkbookParser : IWorkbookParser
         {
             if (duplicates.Contains(sale.BillRefNo))
             {
-                // Can't modify immutable record, would need to recreate
-                // For now, we track this in a separate collection or log it
                 Logger.Warning($"Duplicate BillRefNo found: {sale.BillRefNo}");
             }
         }

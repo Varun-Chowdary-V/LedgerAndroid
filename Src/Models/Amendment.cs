@@ -2,9 +2,10 @@ namespace LedgerAndroid.Src.Models;
 
 public sealed class Amendment
 {
-    public DateTime BillDate { get; init; }
-    public string BillRefNo { get; init; } = string.Empty;
-    public string PartyName { get; init; } = string.Empty;
-    public decimal NetSales { get; init; }
-    public string AmendmentText { get; init; } = string.Empty;
+    public DateTime BillDate { get; set; }
+    public string BillRefNo { get; set; } = string.Empty;
+    public string PartyName { get; set; } = string.Empty;
+    public string PartyId { get; set; } = string.Empty;        // Generated deterministic ID
+    public decimal NetSales { get; set; }
+    public string AmendmentText { get; set; } = string.Empty;
 }

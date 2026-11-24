@@ -5,50 +5,48 @@ using LedgerAndroid.Src.Utility;
 
 public sealed class AliasService : IAliasService
 {
-    private readonly Dictionary<string, string> _aliasMap; // normalized raw -> canonical
-    private readonly Dictionary<string, Salesperson> _salespeople; // canonical -> Salesperson
+    private readonly Dictionary<string, Salesperson> _byId; // SalespersonId -> Salesperson
 
     public AliasService(IEnumerable<Salesperson> salespeople)
     {
-        _salespeople = new Dictionary<string, Salesperson>(StringComparer.OrdinalIgnoreCase);
-        _aliasMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        _byId = new Dictionary<string, Salesperson>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var sp in salespeople)
         {
-            _salespeople[sp.CanonicalName] = sp;
-            _aliasMap[sp.CanonicalName.Normalize()] = sp.CanonicalName;
-
-            foreach (var alias in sp.Aliases)
+            if (!string.IsNullOrWhiteSpace(sp.Id))
             {
-                _aliasMap[alias.Normalize()] = sp.CanonicalName;
+                _byId[sp.Id.Trim()] = sp;
             }
         }
     }
 
-    public string ResolveCanonicalName(string rawName)
+    public Salesperson? GetSalespersonById(string salespersonId)
     {
-        if (string.IsNullOrWhiteSpace(rawName))
-            return string.Empty;
+        if (string.IsNullOrWhiteSpace(salespersonId))
+            return null;
 
-        var normalized = rawName.Normalize();
-        return _aliasMap.TryGetValue(normalized, out var canonical) ? canonical : string.Empty;
+        return _byId.TryGetValue(salespersonId.Trim(), out var sp) ? sp : null;
     }
 
     public IReadOnlyList<Salesperson> GetAllSalespeople()
     {
-        return _salespeople.Values
+        return _byId.Values
             .Where(sp => !sp.IsAdminOnly)
-            .OrderBy(sp => sp.CanonicalName)
+            .OrderBy(sp => sp.DisplayName)
             .ToList();
     }
 
-    public Salesperson? GetSalesperson(string canonicalName)
+    public bool IsAdminOnly(string salespersonId)
     {
-        return _salespeople.TryGetValue(canonicalName, out var sp) ? sp : null;
+        return _byId.TryGetValue(salespersonId, out var sp) && sp.IsAdminOnly;
     }
 
-    public bool IsAdminOnly(string canonicalName)
+    public void AddSalesperson(Salesperson sp)
     {
-        return _salespeople.TryGetValue(canonicalName, out var sp) && sp.IsAdminOnly;
+        if (sp == null || string.IsNullOrWhiteSpace(sp.Id))
+            return;
+
+        var key = sp.Id.Trim();
+        _byId[key] = sp;
     }
 }

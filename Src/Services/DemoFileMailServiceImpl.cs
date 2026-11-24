@@ -1,3 +1,5 @@
+using LedgerAndroid.Src.Utility;
+
 namespace LedgerAndroid.Src.Services
 {
     /// <summary>
@@ -31,10 +33,39 @@ namespace LedgerAndroid.Src.Services
                 ms.Position = 0;
                 return ms;
             }
-            catch (FileNotFoundException)
+            catch (Exception ex)
             {
-                return null; // mirrors "no matching email / no attachment"
+                Logger.Warning($"FileSystem.OpenAppPackageFileAsync failed ({ex.Message}), trying local file fallbacks...");
             }
+
+            // Fallback candidate paths for local development / testing / Windows
+            var candidatePaths = new[]
+            {
+                Path.Combine(AppContext.BaseDirectory, _assetName),
+                Path.Combine(AppContext.BaseDirectory, "Resources", "Raw", _assetName),
+                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, _assetName),
+                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Resources", "Raw", _assetName),
+                @"c:\Users\21bq1\Documents\LedgerAndroid\App\Resources\Raw\" + _assetName,
+                @"c:\Users\21bq1\Documents\LedgerAndroid\Sri Indira Marketing Sales Register Oct-2026.xlsx"
+            };
+
+            foreach (var path in candidatePaths)
+            {
+                if (File.Exists(path))
+                {
+                    try
+                    {
+                        var bytes = await File.ReadAllBytesAsync(path, ct);
+                        return new MemoryStream(bytes);
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Warning($"Failed reading fallback file at {path}: {ex.Message}");
+                    }
+                }
+            }
+
+            return null;
         }
 
         public Task<bool> TestConnectionAsync(CancellationToken ct = default)

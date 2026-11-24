@@ -23,6 +23,7 @@ public partial class AppShell : Shell
         // Pushed (non-root) route used when an admin opens the dashboard "as" a salesperson.
         // Being pushed gives it a back arrow and lets "..": navigate back to the admin dashboard.
         Routing.RegisterRoute(SalespersonDashboardViewModel.ViewAsRoute, typeof(SalespersonDashboardPage));
+        Routing.RegisterRoute("DataEntryPage", typeof(DataEntryPage));
 
         BindingContext = this;
         ApplyRole(null);
@@ -45,6 +46,7 @@ public partial class AppShell : Shell
         SetFlyoutItemIsVisible(LoginItem, user is null);
         SetFlyoutItemIsVisible(AdminItem, user?.Role == Role.Admin);
         SetFlyoutItemIsVisible(SalesItem, user?.Role == Role.Salesperson);
+        SetFlyoutItemIsVisible(DataEntryItem, user is not null);
 
         _userDisplay = user?.Username ?? string.Empty;
         _roleDisplay = user is null ? string.Empty : user.Role.ToDisplayString();

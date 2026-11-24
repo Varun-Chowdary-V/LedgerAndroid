@@ -22,9 +22,24 @@ public interface ISalesService
     Task<Totals> GetReturnsTotalsAsync(ReturnFilter filter, CancellationToken ct = default);
     Task<Totals> GetAmendmentsTotalsAsync(AmendmentFilter filter, CancellationToken ct = default);
 
+    // Payment totals (Paid vs Not Recorded / Not Received)
+    Task<PaymentTotals> GetPaymentTotalsAsync(SalesFilter filter, CancellationToken ct = default);
+
+    // Salesperson summaries (grouped by salesperson ID with individual card metrics)
+    Task<IReadOnlyList<SalespersonSummaryCard>> GetSalespersonSummariesAsync(SalesFilter filter, CancellationToken ct = default);
+
     // Distinct values for filter dropdowns
     Task<IReadOnlyList<string>> GetDistinctPartiesAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<Party>> GetDistinctPartyListAsync(CancellationToken ct = default);
     Task<IReadOnlyList<string>> GetDistinctSalespeopleAsync(CancellationToken ct = default); // Admin only
+
+    // Data Entry operations
+    Task<OperationResult> AddSaleAsync(Sale sale, CancellationToken ct = default);
+    Task<OperationResult> UpdateSalePaymentStatusAsync(string billRefNo, PaymentStatus status, decimal paymentAmount, DateTime? paymentDate, CancellationToken ct = default);
+    Task<OperationResult> AddReturnAsync(Return ret, CancellationToken ct = default);
+    Task<OperationResult> AddAmendmentAsync(Amendment amendment, CancellationToken ct = default);
+    Task<OperationResult> AddPartyAsync(Party party, CancellationToken ct = default);
+    Task<IReadOnlyList<Sale>> GetAllSalesForLookupAsync(CancellationToken ct = default);
 
     // Refresh data from mailbox
     Task<RefreshResult> RefreshAsync(CancellationToken ct = default);
@@ -36,8 +51,10 @@ public sealed class SalesFilter
     public DateTime? DateFrom { get; init; }
     public DateTime? DateTo { get; init; }
     public string? PartyName { get; init; }
+    public string? PartyId { get; init; }
     public DeliveryStatus? DeliveryStatus { get; init; }
-    public string? SalespersonCanonical { get; init; } // Admin only
+    public PaymentStatus? PaymentStatus { get; init; } // Paid vs NotRecorded
+    public string? SalespersonId { get; init; } // Filter by salesperson ID (e.g. "SMN00001")
     public int Page { get; init; } = 1;
     public int PageSize { get; init; } = 50;
     public string? SortColumn { get; init; }
@@ -52,7 +69,8 @@ public sealed class ReturnFilter
     public DateTime? DateFrom { get; init; }
     public DateTime? DateTo { get; init; }
     public string? PartyName { get; init; }
-    public string? SalespersonCanonical { get; init; } // Admin only
+    public string? PartyId { get; init; }
+    public string? SalespersonId { get; init; } // Filter by salesperson ID
     public int Page { get; init; } = 1;
     public int PageSize { get; init; } = 50;
     public string? SortColumn { get; init; }
@@ -67,6 +85,8 @@ public sealed class AmendmentFilter
     public DateTime? DateFrom { get; init; }
     public DateTime? DateTo { get; init; }
     public string? PartyName { get; init; }
+    public string? PartyId { get; init; }
+    public string? SalespersonId { get; init; } // Filter by salesperson ID (matched to salesperson's bills)
     public int Page { get; init; } = 1;
     public int PageSize { get; init; } = 50;
     public string? SortColumn { get; init; }
@@ -90,6 +110,14 @@ public sealed class Totals
 {
     public int BillCount { get; init; }
     public decimal NetSalesSum { get; init; }
+}
+
+public sealed class PaymentTotals
+{
+    public int PaidCount { get; init; }
+    public decimal PaidAmount { get; init; }
+    public int NotReceivedCount { get; init; }
+    public decimal NotReceivedAmount { get; init; }
 }
 
 public sealed class RefreshResult

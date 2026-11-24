@@ -12,6 +12,8 @@ namespace LedgerAndroid.Src.ViewModels;
 public enum TransactionType
 {
     Sales,
+    Paid,
+    NotRecorded,
     Returns,
     Amendments
 }
@@ -24,7 +26,7 @@ public sealed record TransactionRow(string Title, string Subtitle, string Detail
 
 /// <summary>
 /// Transactions list shown at the bottom of the dashboards, filtered by type
-/// (Sales / Returns / Amendments), by the dashboard's period and (optionally) by salesperson.
+/// (Sales / Paid / Not Recorded / Returns / Amendments), by the dashboard's period and (optionally) by salesperson ID.
 /// Bind to <c>TransactionsView</c>. Call <see cref="ReloadAsync"/> whenever the period/salesperson changes.
 /// </summary>
 public sealed class TransactionsList : INotifyPropertyChanged
@@ -34,7 +36,7 @@ public sealed class TransactionsList : INotifyPropertyChanged
 
     private readonly ISalesService _salesService;
     private readonly Func<(DateTime? From, DateTime? To)> _range;
-    private readonly Func<string?> _salesperson;
+    private readonly Func<string?> _salespersonId;
 
     private TransactionType _type = TransactionType.Sales;
     private int _page = 1;
@@ -50,27 +52,33 @@ public sealed class TransactionsList : INotifyPropertyChanged
     public ObservableCollection<TransactionRow> Items { get; } = new();
 
     public ICommand SelectSalesCommand { get; }
+    public ICommand SelectPaidCommand { get; }
+    public ICommand SelectNotRecordedCommand { get; }
     public ICommand SelectReturnsCommand { get; }
     public ICommand SelectAmendmentsCommand { get; }
     public ICommand LoadMoreCommand { get; }
 
-    /// <param name="salespersonProvider">Canonical salesperson to restrict to, or null for everyone (admin).</param>
+    /// <param name="salespersonIdProvider">SalespersonId to restrict to, or null for everyone (admin).</param>
     public TransactionsList(
         ISalesService salesService,
         Func<(DateTime? From, DateTime? To)> rangeProvider,
-        Func<string?> salespersonProvider)
+        Func<string?> salespersonIdProvider)
     {
         _salesService = salesService;
         _range = rangeProvider;
-        _salesperson = salespersonProvider;
+        _salespersonId = salespersonIdProvider;
 
         SelectSalesCommand = new Command(async () => await SwitchTypeAsync(TransactionType.Sales));
+        SelectPaidCommand = new Command(async () => await SwitchTypeAsync(TransactionType.Paid));
+        SelectNotRecordedCommand = new Command(async () => await SwitchTypeAsync(TransactionType.NotRecorded));
         SelectReturnsCommand = new Command(async () => await SwitchTypeAsync(TransactionType.Returns));
         SelectAmendmentsCommand = new Command(async () => await SwitchTypeAsync(TransactionType.Amendments));
         LoadMoreCommand = new Command(async () => await LoadMoreAsync());
     }
 
     public bool IsSalesSelected => _type == TransactionType.Sales;
+    public bool IsPaidSelected => _type == TransactionType.Paid;
+    public bool IsNotRecordedSelected => _type == TransactionType.NotRecorded;
     public bool IsReturnsSelected => _type == TransactionType.Returns;
     public bool IsAmendmentsSelected => _type == TransactionType.Amendments;
 
@@ -107,6 +115,8 @@ public sealed class TransactionsList : INotifyPropertyChanged
         if (_type == type) return;
         _type = type;
         OnPropertyChanged(nameof(IsSalesSelected));
+        OnPropertyChanged(nameof(IsPaidSelected));
+        OnPropertyChanged(nameof(IsNotRecordedSelected));
         OnPropertyChanged(nameof(IsReturnsSelected));
         OnPropertyChanged(nameof(IsAmendmentsSelected));
         await ReloadAsync();
@@ -139,8 +149,8 @@ public sealed class TransactionsList : INotifyPropertyChanged
         try
         {
             var (from, to) = _range();
-            var salesperson = _salesperson();
-            bool showSalesperson = string.IsNullOrWhiteSpace(salesperson);
+            var spId = _salespersonId();
+            bool showSalesperson = string.IsNullOrWhiteSpace(spId);
 
             List<TransactionRow> rows;
             int total;
@@ -153,7 +163,37 @@ public sealed class TransactionsList : INotifyPropertyChanged
                 {
                     var filter = new SalesFilter
                     {
-                        SalespersonCanonical = salesperson, DateFrom = from, DateTo = to,
+                        SalespersonId = spId, DateFrom = from, DateTo = to,
+                        Page = _page, PageSize = PageSize
+                    };
+                    var result = await _salesService.GetSalesAsync(filter);
+                    rows = result.Items.Select(s => ToRow(s, showSalesperson)).ToList();
+                    total = result.TotalCount;
+                    hasNext = result.HasNextPage;
+                    if (_page == 1) sum = (await _salesService.GetSalesTotalsAsync(filter)).NetSalesSum;
+                    break;
+                }
+                case TransactionType.Paid:
+                {
+                    var filter = new SalesFilter
+                    {
+                        SalespersonId = spId, DateFrom = from, DateTo = to,
+                        PaymentStatus = PaymentStatus.Paid,
+                        Page = _page, PageSize = PageSize
+                    };
+                    var result = await _salesService.GetSalesAsync(filter);
+                    rows = result.Items.Select(s => ToRow(s, showSalesperson)).ToList();
+                    total = result.TotalCount;
+                    hasNext = result.HasNextPage;
+                    if (_page == 1) sum = (await _salesService.GetSalesTotalsAsync(filter)).NetSalesSum;
+                    break;
+                }
+                case TransactionType.NotRecorded:
+                {
+                    var filter = new SalesFilter
+                    {
+                        SalespersonId = spId, DateFrom = from, DateTo = to,
+                        PaymentStatus = PaymentStatus.NotRecorded,
                         Page = _page, PageSize = PageSize
                     };
                     var result = await _salesService.GetSalesAsync(filter);
@@ -167,7 +207,7 @@ public sealed class TransactionsList : INotifyPropertyChanged
                 {
                     var filter = new ReturnFilter
                     {
-                        SalespersonCanonical = salesperson, DateFrom = from, DateTo = to,
+                        SalespersonId = spId, DateFrom = from, DateTo = to,
                         Page = _page, PageSize = PageSize
                     };
                     var result = await _salesService.GetReturnsAsync(filter);
@@ -179,44 +219,19 @@ public sealed class TransactionsList : INotifyPropertyChanged
                 }
                 default:
                 {
-                    if (showSalesperson)
+                    var filter = new AmendmentFilter
                     {
-                        var filter = new AmendmentFilter
-                        {
-                            DateFrom = from, DateTo = to, Page = _page, PageSize = PageSize
-                        };
-                        var result = await _salesService.GetAmendmentsAsync(filter);
-                        rows = result.Items.Select(ToRow).ToList();
-                        total = result.TotalCount;
-                        hasNext = result.HasNextPage;
-                        if (_page == 1) sum = (await _salesService.GetAmendmentsTotalsAsync(filter)).NetSalesSum;
-                    }
-                    else
-                    {
-                        // Amendments have no salesperson column, so match them to this salesperson's bills.
-                        if (_amendmentCache is null)
-                        {
-                            var bills = await _salesService.GetSalesAsync(new SalesFilter
-                            {
-                                SalespersonCanonical = salesperson, PageSize = int.MaxValue
-                            });
-                            var billRefs = bills.Items
-                                .Select(b => b.BillRefNo)
-                                .Where(b => !string.IsNullOrWhiteSpace(b))
-                                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-                            var all = await _salesService.GetAmendmentsAsync(new AmendmentFilter
-                            {
-                                DateFrom = from, DateTo = to, PageSize = int.MaxValue
-                            });
-                            _amendmentCache = all.Items.Where(a => billRefs.Contains(a.BillRefNo)).ToList();
-                        }
-
-                        total = _amendmentCache.Count;
-                        rows = _amendmentCache.Skip((_page - 1) * PageSize).Take(PageSize).Select(ToRow).ToList();
-                        hasNext = _page * PageSize < total;
-                        if (_page == 1) sum = _amendmentCache.Sum(a => a.NetSales);
-                    }
+                        SalespersonId = spId,
+                        DateFrom = from,
+                        DateTo = to,
+                        Page = _page,
+                        PageSize = PageSize
+                    };
+                    var result = await _salesService.GetAmendmentsAsync(filter);
+                    rows = result.Items.Select(ToRow).ToList();
+                    total = result.TotalCount;
+                    hasNext = result.HasNextPage;
+                    if (_page == 1) sum = (await _salesService.GetAmendmentsTotalsAsync(filter)).NetSalesSum;
                     break;
                 }
             }
@@ -250,17 +265,20 @@ public sealed class TransactionsList : INotifyPropertyChanged
 
     private static string Money(decimal value) => value.ToString("C", India);
 
-    private static string PartyOrPlaceholder(string party) =>
-        string.IsNullOrWhiteSpace(party) ? "(no party name)" : party;
+    private static string FormatParty(string partyId, string partyName)
+    {
+        var clean = string.IsNullOrWhiteSpace(partyName) ? "(no party name)" : partyName;
+        return !string.IsNullOrWhiteSpace(partyId) ? $"{partyId} · {clean}" : clean;
+    }
 
     private static TransactionRow ToRow(Sale s, bool showSalesperson)
     {
         var detail = $"{s.DeliveryStatus.ToDisplayString()} · {s.PaymentStatus.ToDisplayString()}";
-        if (showSalesperson && !string.IsNullOrWhiteSpace(s.SalespersonRaw))
-            detail += $" · {s.SalespersonRaw}";
+        if (showSalesperson && !string.IsNullOrWhiteSpace(s.SalespersonId))
+            detail += $" · ID: {s.SalespersonId}";
 
         return new TransactionRow(
-            PartyOrPlaceholder(s.PartyName),
+            FormatParty(s.PartyId, s.PartyName),
             $"Bill {s.BillRefNo} · {s.BillDate:dd MMM yyyy}",
             detail,
             Money(s.NetSales));
@@ -269,18 +287,18 @@ public sealed class TransactionsList : INotifyPropertyChanged
     private static TransactionRow ToRow(Return r, bool showSalesperson)
     {
         var detail = r.Reason;
-        if (showSalesperson && !string.IsNullOrWhiteSpace(r.SalespersonRaw))
-            detail = string.IsNullOrWhiteSpace(detail) ? r.SalespersonRaw : $"{detail} · {r.SalespersonRaw}";
+        if (showSalesperson && !string.IsNullOrWhiteSpace(r.SalespersonId))
+            detail = string.IsNullOrWhiteSpace(detail) ? $"ID: {r.SalespersonId}" : $"{detail} · ID: {r.SalespersonId}";
 
         return new TransactionRow(
-            PartyOrPlaceholder(r.PartyName),
+            FormatParty(r.PartyId, r.PartyName),
             $"Bill {r.BillRefNo} · {r.BillDate:dd MMM yyyy}",
             detail,
             Money(r.NetSales));
     }
 
     private static TransactionRow ToRow(Amendment a) =>
-        new(PartyOrPlaceholder(a.PartyName),
+        new(FormatParty(a.PartyId, a.PartyName),
             $"Bill {a.BillRefNo} · {a.BillDate:dd MMM yyyy}",
             a.AmendmentText,
             Money(a.NetSales));

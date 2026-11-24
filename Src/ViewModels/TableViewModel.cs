@@ -16,7 +16,7 @@ public class TableViewModel<T> : BaseViewModel where T : Sale, new()
     private DateTime? _dateTo;
     private string? _partyName;
     private DeliveryStatus? _deliveryStatus;
-    private string? _salespersonCanonical;
+    private string? _salespersonId;
     private ObservableCollection<T> _items = new();
     private int _totalCount;
     private string? _totalsText;
@@ -108,12 +108,12 @@ public class TableViewModel<T> : BaseViewModel where T : Sale, new()
         }
     }
 
-    public string? SalespersonCanonical
+    public string? SalespersonId
     {
-        get => _salespersonCanonical;
+        get => _salespersonId;
         set
         {
-            _salespersonCanonical = value;
+            _salespersonId = value;
             OnPropertyChanged();
             if (FilterChanged != null) FilterChanged();
         }
@@ -154,7 +154,7 @@ public class TableViewModel<T> : BaseViewModel where T : Sale, new()
                 DateTo = DateTo,
                 PartyName = PartyName,
                 DeliveryStatus = DeliveryStatus,
-                SalespersonCanonical = SalespersonCanonical,
+                SalespersonId = SalespersonId,
                 Page = Page,
                 PageSize = PageSize
             });

@@ -6,5 +6,5 @@ public sealed class User
     public Role Role { get; init; }
     public string PasswordHash { get; init; } = string.Empty;
     public string Salt { get; init; } = string.Empty;
-    public string? LinkedSalesperson { get; init; } // Canonical name for Salesperson role
+    public string? LinkedSalespersonId { get; init; } // SalespersonId (e.g. "SMN00001") for Salesperson role
 }

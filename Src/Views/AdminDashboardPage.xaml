@@ -2,6 +2,8 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:views="clr-namespace:LedgerAndroid.Src.Views"
+             xmlns:viewmodels="clr-namespace:LedgerAndroid.Src.ViewModels"
+             xmlns:models="clr-namespace:LedgerAndroid.Src.Models"
              x:Class="LedgerAndroid.Src.Views.AdminDashboardPage"
              Title="Admin Dashboard">
 
@@ -17,7 +19,7 @@
             <views:PeriodFilterView BindingContext="{Binding Period}" />
 
             <!-- Summary Cards Grid -->
-            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="15" RowSpacing="15">
+            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="15" RowSpacing="15">
 
                 <!-- Current Sales Card -->
                 <Frame Grid.Row="0" Grid.Column="0" Padding="15" CornerRadius="8" BackgroundColor="{StaticResource SecondaryContainer}">
@@ -52,21 +54,104 @@
                     </VerticalStackLayout>
                 </Frame>
 
+                <!-- Payment Status Card -->
+                <Frame Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Padding="15" CornerRadius="8" BackgroundColor="{StaticResource SecondaryContainer}">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Bill Payment Status" FontSize="14" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="15">
+                            <VerticalStackLayout Grid.Column="0" Spacing="2">
+                                <Label Text="Paid" FontSize="13" TextColor="Green" FontAttributes="Bold" />
+                                <Label Text="{Binding PaidBillsCount, StringFormat='Count: {0}'}" FontSize="15" FontAttributes="Bold" />
+                                <Label Text="{Binding PaidBillsDisplay}" FontSize="13" TextColor="Green" />
+                            </VerticalStackLayout>
+                            <VerticalStackLayout Grid.Column="1" Spacing="2">
+                                <Label Text="Not Received" FontSize="13" TextColor="Orange" FontAttributes="Bold" />
+                                <Label Text="{Binding NotReceivedBillsCount, StringFormat='Count: {0}'}" FontSize="15" FontAttributes="Bold" />
+                                <Label Text="{Binding NotReceivedBillsDisplay}" FontSize="13" TextColor="Orange" />
+                            </VerticalStackLayout>
+                        </Grid>
+                    </VerticalStackLayout>
+                </Frame>
+
             </Grid>
+
+            <!-- Sales by Salesperson Section (Grouped by ID) -->
+            <VerticalStackLayout Spacing="10">
+                <Label Text="Sales by Salesperson (Grouped by ID)"
+                       FontSize="18"
+                       FontAttributes="Bold"
+                       TextColor="{StaticResource Primary}" />
+                <Label Text="Tap any salesperson card to open their individual sales dashboard"
+                       FontSize="12"
+                       TextColor="{StaticResource Gray600}" />
+
+                <VerticalStackLayout BindableLayout.ItemsSource="{Binding SalespersonCards}" Spacing="12">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="models:SalespersonSummaryCard">
+                            <Frame Padding="14" CornerRadius="10" BackgroundColor="{StaticResource SecondaryContainer}" BorderColor="{StaticResource Gray200}">
+                                <VerticalStackLayout Spacing="8">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <VerticalStackLayout Grid.Column="0" Spacing="2">
+                                            <Label Text="{Binding DisplayWithId}" FontSize="15" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                                            <Label Text="{Binding TotalSalesDisplay}" FontSize="14" FontAttributes="Bold" />
+                                            <Label Text="{Binding BillCount, StringFormat='{0} bills'}" FontSize="12" TextColor="{StaticResource Gray600}" />
+                                        </VerticalStackLayout>
+                                        <Button Grid.Column="1"
+                                                Text="Open Dashboard →"
+                                                FontSize="12"
+                                                Padding="10,6"
+                                                VerticalOptions="Center"
+                                                BackgroundColor="{StaticResource Primary}"
+                                                TextColor="White"
+                                                CornerRadius="6"
+                                                Command="{Binding Source={RelativeSource AncestorType={x:Type viewmodels:AdminDashboardViewModel}}, Path=OpenSalespersonCardCommand}"
+                                                CommandParameter="{Binding .}" />
+                                    </Grid>
+
+                                    <!-- Payment & Returns Breakdown Grid -->
+                                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10" BackgroundColor="{StaticResource Gray100}" Padding="8">
+                                        <VerticalStackLayout Grid.Column="0" Spacing="1">
+                                            <Label Text="Paid" FontSize="11" TextColor="Green" FontAttributes="Bold" />
+                                            <Label Text="{Binding PaidCount, StringFormat='{0} bills'}" FontSize="11" />
+                                            <Label Text="{Binding PaidDisplay}" FontSize="11" TextColor="Green" FontAttributes="Bold" />
+                                        </VerticalStackLayout>
+                                        <VerticalStackLayout Grid.Column="1" Spacing="1">
+                                            <Label Text="Not Received" FontSize="11" TextColor="Orange" FontAttributes="Bold" />
+                                            <Label Text="{Binding NotReceivedCount, StringFormat='{0} bills'}" FontSize="11" />
+                                            <Label Text="{Binding NotReceivedDisplay}" FontSize="11" TextColor="Orange" FontAttributes="Bold" />
+                                        </VerticalStackLayout>
+                                        <VerticalStackLayout Grid.Column="2" Spacing="1">
+                                            <Label Text="Returns" FontSize="11" TextColor="{StaticResource Gray600}" FontAttributes="Bold" />
+                                            <Label Text="{Binding ReturnsCount, StringFormat='{0} bills'}" FontSize="11" />
+                                            <Label Text="{Binding ReturnsDisplay}" FontSize="11" FontAttributes="Bold" />
+                                        </VerticalStackLayout>
+                                    </Grid>
+                                </VerticalStackLayout>
+                            </Frame>
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </VerticalStackLayout>
+            </VerticalStackLayout>
 
             <!-- Actions Section -->
             <Frame Padding="15" CornerRadius="8">
                 <VerticalStackLayout Spacing="15">
                     <Label Text="View-as Salesperson" FontSize="16" FontAttributes="Bold" />
                     <Picker ItemsSource="{Binding Salespeople}"
-                            ItemDisplayBinding="{Binding CanonicalName}"
+                            ItemDisplayBinding="{Binding DisplayWithId}"
                             SelectedItem="{Binding SelectedSalesperson}"
-                            Title="Select a salesperson to view..." />
+                            Title="Select a salesperson ID..." />
 
                     <Button Text="Open Salesperson Dashboard"
                             Command="{Binding ViewAsSalespersonCommand}"
                             BackgroundColor="{StaticResource Secondary}"
                             TextColor="White" />
+
+                    <Button Text="➕ Open Data Entry Forms"
+                            Command="{Binding OpenDataEntryCommand}"
+                            BackgroundColor="{StaticResource Primary}"
+                            TextColor="White"
+                            FontAttributes="Bold" />
                 </VerticalStackLayout>
             </Frame>
 
@@ -91,7 +176,7 @@
                 </VerticalStackLayout>
             </Frame>
 
-            <!-- Transactions (Sales / Returns / Amendments) -->
+            <!-- Transactions (Sales / Paid / Not Recorded / Returns / Amendments) -->
             <views:TransactionsView BindingContext="{Binding Transactions}" />
 
         </VerticalStackLayout>

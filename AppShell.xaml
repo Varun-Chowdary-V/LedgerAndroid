@@ -55,6 +55,13 @@
         Route="SalesDashboard"
         ContentTemplate="{DataTemplate views:SalespersonDashboardPage}" />
 
+    <!-- Data Entry menu item (accessible when signed in) -->
+    <ShellContent
+        x:Name="DataEntryItem"
+        Title="➕ Data Entry &amp; Forms"
+        Route="DataEntryPage"
+        ContentTemplate="{DataTemplate views:DataEntryPage}" />
+
     <MenuItem Text="Logout" Clicked="OnLogoutClicked" />
 
 </Shell>

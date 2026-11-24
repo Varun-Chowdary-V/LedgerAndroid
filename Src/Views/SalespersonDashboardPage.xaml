@@ -8,27 +8,43 @@
     <ScrollView>
         <VerticalStackLayout Padding="20" Spacing="20">
 
-            <!-- Back to the admin dashboard (only when an admin opened this page) -->
-            <Button Text="&#8592; Back to Admin Dashboard"
+            <!-- Back to Admin button (visible ONLY when an admin opened this page via "View-as") -->
+            <Button Text="← Back to Admin Dashboard"
                     Command="{Binding GoBackCommand}"
                     IsVisible="{Binding CanGoBack}"
+                    FontSize="14"
+                    Padding="12,8"
                     HorizontalOptions="Start"
                     BackgroundColor="{StaticResource Gray200}"
                     TextColor="{StaticResource Gray900}"
                     CornerRadius="8" />
 
-            <Label Text="{Binding SalespersonName, StringFormat='Welcome, {0}'}"
-                   FontSize="22"
-                   FontAttributes="Bold"
-                   TextColor="{StaticResource Primary}" />
+            <Grid ColumnDefinitions="*,Auto">
+                <Label Grid.Column="0"
+                       Text="{Binding SalespersonName, StringFormat='Welcome, {0}'}"
+                       FontSize="22"
+                       FontAttributes="Bold"
+                       TextColor="{StaticResource Primary}"
+                       VerticalOptions="Center" />
+                <Button Grid.Column="1"
+                        Text="➕ Add Entry"
+                        Command="{Binding OpenDataEntryCommand}"
+                        BackgroundColor="{StaticResource Primary}"
+                        TextColor="White"
+                        FontAttributes="Bold"
+                        FontSize="13"
+                        Padding="12,6"
+                        CornerRadius="8"
+                        VerticalOptions="Center" />
+            </Grid>
 
             <!-- Period filter -->
             <views:PeriodFilterView BindingContext="{Binding Period}" />
 
-            <!-- Summary Cards -->
-            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="15" RowSpacing="15">
+            <!-- Summary Cards Grid (All Transaction Cards) -->
+            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="15" RowSpacing="15">
 
-                <!-- Sales Card -->
+                <!-- Your Sales Card -->
                 <Frame Grid.Row="0" Grid.Column="0" Padding="15" CornerRadius="8" BackgroundColor="{StaticResource SecondaryContainer}">
                     <VerticalStackLayout Spacing="5">
                         <Label Text="Your Sales" FontSize="14" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
@@ -37,8 +53,17 @@
                     </VerticalStackLayout>
                 </Frame>
 
-                <!-- Returns Card -->
+                <!-- Sales History Card -->
                 <Frame Grid.Row="0" Grid.Column="1" Padding="15" CornerRadius="8" BackgroundColor="{StaticResource SecondaryContainer}">
+                    <VerticalStackLayout Spacing="5">
+                        <Label Text="Sales History" FontSize="14" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                        <Label Text="{Binding HistoryCount, StringFormat='Bills: {0}'}" FontSize="16" />
+                        <Label Text="{Binding HistoryAmountDisplay}" FontSize="16" FontAttributes="Bold" />
+                    </VerticalStackLayout>
+                </Frame>
+
+                <!-- Returns Card -->
+                <Frame Grid.Row="1" Grid.Column="0" Padding="15" CornerRadius="8" BackgroundColor="{StaticResource SecondaryContainer}">
                     <VerticalStackLayout Spacing="5">
                         <Label Text="Your Returns" FontSize="14" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
                         <Label Text="{Binding ReturnsCount, StringFormat='Count: {0}'}" FontSize="16" />
@@ -46,14 +71,31 @@
                     </VerticalStackLayout>
                 </Frame>
 
-                <!-- Payment Status Card -->
-                <Frame Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Padding="15" CornerRadius="8" BackgroundColor="{StaticResource SecondaryContainer}">
+                <!-- Amendments Card -->
+                <Frame Grid.Row="1" Grid.Column="1" Padding="15" CornerRadius="8" BackgroundColor="{StaticResource SecondaryContainer}">
                     <VerticalStackLayout Spacing="5">
+                        <Label Text="Your Amendments" FontSize="14" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                        <Label Text="{Binding AmendmentsCount, StringFormat='Count: {0}'}" FontSize="16" />
+                        <Label Text="{Binding AmendmentsAmountDisplay}" FontSize="16" FontAttributes="Bold" />
+                    </VerticalStackLayout>
+                </Frame>
+
+                <!-- Payment Status Card -->
+                <Frame Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Padding="15" CornerRadius="8" BackgroundColor="{StaticResource SecondaryContainer}">
+                    <VerticalStackLayout Spacing="8">
                         <Label Text="Bill Payment Status" FontSize="14" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
-                        <HorizontalStackLayout Spacing="20">
-                            <Label Text="{Binding PaidBillsCount, StringFormat='Paid: {0}'}" FontSize="16" TextColor="Green" FontAttributes="Bold" />
-                            <Label Text="{Binding UnpaidBillsCount, StringFormat='Not Recorded: {0}'}" FontSize="16" TextColor="Orange" FontAttributes="Bold" />
-                        </HorizontalStackLayout>
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="15">
+                            <VerticalStackLayout Grid.Column="0" Spacing="2">
+                                <Label Text="Paid" FontSize="13" TextColor="Green" FontAttributes="Bold" />
+                                <Label Text="{Binding PaidBillsCount, StringFormat='Count: {0}'}" FontSize="15" FontAttributes="Bold" />
+                                <Label Text="{Binding PaidBillsDisplay}" FontSize="13" TextColor="Green" />
+                            </VerticalStackLayout>
+                            <VerticalStackLayout Grid.Column="1" Spacing="2">
+                                <Label Text="Not Received" FontSize="13" TextColor="Orange" FontAttributes="Bold" />
+                                <Label Text="{Binding UnpaidBillsCount, StringFormat='Count: {0}'}" FontSize="15" FontAttributes="Bold" />
+                                <Label Text="{Binding NotReceivedBillsDisplay}" FontSize="13" TextColor="Orange" />
+                            </VerticalStackLayout>
+                        </Grid>
                     </VerticalStackLayout>
                 </Frame>
 
@@ -66,10 +108,9 @@
 
             <Label Text="{Binding ErrorMessage}"
                    TextColor="Red"
-                   HorizontalOptions="Center"
                    IsVisible="{Binding ErrorMessage, Converter={StaticResource StringIsNotNullOrEmptyConverter}}" />
 
-            <!-- Transactions (Sales / Returns / Amendments) -->
+            <!-- Transactions (Sales / Paid / Not Recorded / Returns / Amendments) -->
             <views:TransactionsView BindingContext="{Binding Transactions}" />
 
         </VerticalStackLayout>
