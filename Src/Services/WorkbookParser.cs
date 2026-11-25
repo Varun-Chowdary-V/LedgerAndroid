@@ -23,24 +23,25 @@ public sealed class WorkbookParser : IWorkbookParser
         {
             // Parse each required sheet
             var sales = ParseSalesSheet(workbook, Constants.SalesSheetName, false, ct);
-            var history = string.Equals(Constants.SalesSheetName, Constants.SalesHistorySheetName, StringComparison.OrdinalIgnoreCase)
-                ? new List<Sale>()
-                : ParseSalesSheet(workbook, Constants.SalesHistorySheetName, true, ct);
+            // Sales History option disabled - currently unused
+            // var history = string.Equals(Constants.SalesSheetName, Constants.SalesHistorySheetName, StringComparison.OrdinalIgnoreCase)
+            //     ? new List<Sale>()
+            //     : ParseSalesSheet(workbook, Constants.SalesHistorySheetName, true, ct);
 
             var returns = ParseReturnsSheet(workbook, ct);
             var amendments = ParseAmendmentsSheet(workbook, ct);
 
             // Flag duplicate bill numbers
             FlagDuplicateBills(sales);
-            FlagDuplicateBills(history);
+            // FlagDuplicateBills(history);
 
             result.Sales = sales;
-            result.SalesHistory = history;
+            result.SalesHistory = new List<Sale>();
             result.Returns = returns;
             result.Amendments = amendments;
             result.IsValid = true;
 
-            Logger.Info($"Workbook parsed: {sales.Count} sales, {history.Count} history, {returns.Count} returns, {amendments.Count} amendments");
+            Logger.Info($"Workbook parsed: {sales.Count} sales, {returns.Count} returns, {amendments.Count} amendments");
         }
         catch (Exception ex)
         {
@@ -282,7 +283,8 @@ public sealed class WorkbookParser : IWorkbookParser
                 BillRefNo = billRefNo.Trim(),
                 PartyName = string.IsNullOrWhiteSpace(cleanPartyName) ? partyNameRaw.Trim() : cleanPartyName,
                 PartyId = partyId,
-                NetSales = ParseDecimalValue(netSalesObj),
+                // Store returns as negative sales so all totals, cards, and details consistently deduct/display negative values.
+                NetSales = -Math.Abs(ParseDecimalValue(netSalesObj)),
                 Reason = reason.Trim()
             };
         }

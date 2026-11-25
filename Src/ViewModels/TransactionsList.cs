@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using LedgerAndroid.Src.Models;
@@ -18,8 +17,16 @@ public enum TransactionType
     Amendments
 }
 
-/// <summary>One display row in the transactions list (sale, return or amendment).</summary>
-public sealed record TransactionRow(string Title, string Subtitle, string Detail, string AmountDisplay)
+/// <summary>One display row in the transactions list (sale, return or amendment), holding the full record for expanded detail view.</summary>
+public sealed record TransactionRow(
+    string Title,
+    string Subtitle,
+    string Detail,
+    string AmountDisplay,
+    Sale? SaleItem = null,
+    Return? ReturnItem = null,
+    Amendment? AmendmentItem = null,
+    bool IsNegative = false)
 {
     public bool HasDetail => !string.IsNullOrWhiteSpace(Detail);
 }
@@ -32,16 +39,15 @@ public sealed record TransactionRow(string Title, string Subtitle, string Detail
 public sealed class TransactionsList : INotifyPropertyChanged
 {
     private const int PageSize = 25;
-    private static readonly CultureInfo India = new("en-IN");
 
     private readonly ISalesService _salesService;
     private readonly Func<(DateTime? From, DateTime? To)> _range;
     private readonly Func<string?> _salespersonId;
+    private readonly Func<bool>? _isUnappliedCustomProvider;
 
     private TransactionType _type = TransactionType.Sales;
     private int _page = 1;
     private int _version;                       // guards against out-of-order async results
-    private List<Amendment>? _amendmentCache;   // amendments matched to a salesperson's bills
     private bool _isLoading;
     private bool _hasMore;
     private string _summary = string.Empty;
@@ -57,23 +63,28 @@ public sealed class TransactionsList : INotifyPropertyChanged
     public ICommand SelectReturnsCommand { get; }
     public ICommand SelectAmendmentsCommand { get; }
     public ICommand LoadMoreCommand { get; }
+    public ICommand OpenDetailCommand { get; }
 
     /// <param name="salespersonIdProvider">SalespersonId to restrict to, or null for everyone (admin).</param>
+    /// <param name="isUnappliedCustomProvider">Optional check returning true when Custom mode is active but Apply has not yet been pressed.</param>
     public TransactionsList(
         ISalesService salesService,
         Func<(DateTime? From, DateTime? To)> rangeProvider,
-        Func<string?> salespersonIdProvider)
+        Func<string?> salespersonIdProvider,
+        Func<bool>? isUnappliedCustomProvider = null)
     {
         _salesService = salesService;
         _range = rangeProvider;
         _salespersonId = salespersonIdProvider;
+        _isUnappliedCustomProvider = isUnappliedCustomProvider;
 
-        SelectSalesCommand = new Command(async () => await SwitchTypeAsync(TransactionType.Sales));
-        SelectPaidCommand = new Command(async () => await SwitchTypeAsync(TransactionType.Paid));
-        SelectNotRecordedCommand = new Command(async () => await SwitchTypeAsync(TransactionType.NotRecorded));
-        SelectReturnsCommand = new Command(async () => await SwitchTypeAsync(TransactionType.Returns));
-        SelectAmendmentsCommand = new Command(async () => await SwitchTypeAsync(TransactionType.Amendments));
+        SelectSalesCommand = new Command(async () => await SelectTypeAsync(TransactionType.Sales));
+        SelectPaidCommand = new Command(async () => await SelectTypeAsync(TransactionType.Paid));
+        SelectNotRecordedCommand = new Command(async () => await SelectTypeAsync(TransactionType.NotRecorded));
+        SelectReturnsCommand = new Command(async () => await SelectTypeAsync(TransactionType.Returns));
+        SelectAmendmentsCommand = new Command(async () => await SelectTypeAsync(TransactionType.Amendments));
         LoadMoreCommand = new Command(async () => await LoadMoreAsync());
+        OpenDetailCommand = new Command<TransactionRow>(async row => await OpenDetailAsync(row));
     }
 
     public bool IsSalesSelected => _type == TransactionType.Sales;
@@ -110,9 +121,11 @@ public sealed class TransactionsList : INotifyPropertyChanged
 
     public bool IsEmpty => !_isLoading && Items.Count == 0 && !HasError;
 
-    private async Task SwitchTypeAsync(TransactionType type)
+    public async Task SelectTypeAsync(TransactionType type)
     {
-        if (_type == type) return;
+        if (_type == type)
+            return;
+
         _type = type;
         OnPropertyChanged(nameof(IsSalesSelected));
         OnPropertyChanged(nameof(IsPaidSelected));
@@ -127,9 +140,16 @@ public sealed class TransactionsList : INotifyPropertyChanged
     {
         _version++;
         _page = 1;
-        _amendmentCache = null;
         Items.Clear();
         HasMore = false;
+
+        if (_isUnappliedCustomProvider?.Invoke() == true)
+        {
+            Summary = "No data";
+            OnPropertyChanged(nameof(IsEmpty));
+            return;
+        }
+
         await LoadPageAsync();
     }
 
@@ -138,6 +158,25 @@ public sealed class TransactionsList : INotifyPropertyChanged
         if (_isLoading || !HasMore) return;
         _page++;
         await LoadPageAsync();
+    }
+
+    private async Task OpenDetailAsync(TransactionRow? row)
+    {
+        if (row is null)
+            return;
+
+        try
+        {
+            await Shell.Current.GoToAsync(TransactionDetailViewModel.Route, new Dictionary<string, object>
+            {
+                [TransactionDetailViewModel.RowQueryKey] = row
+            });
+        }
+        catch (Exception ex)
+        {
+            Error = $"Failed to open transaction details: {ex.Message}";
+            Logger.Error("Transaction detail navigation error", ex);
+        }
     }
 
     private async Task LoadPageAsync()
@@ -243,7 +282,11 @@ public sealed class TransactionsList : INotifyPropertyChanged
 
             HasMore = hasNext;
             if (sum.HasValue)
-                Summary = $"{total} record{(total == 1 ? "" : "s")} · Total {sum.Value.ToString("C", India)}";
+            {
+                Summary = total == 0
+                    ? "No data"
+                    : $"{total:N0} record{(total == 1 ? "" : "s")} · Total {CurrencyFormatter.Format(sum.Value)}";
+            }
         }
         catch (Exception ex)
         {
@@ -263,7 +306,7 @@ public sealed class TransactionsList : INotifyPropertyChanged
 
     // ---- Row builders ----
 
-    private static string Money(decimal value) => value.ToString("C", India);
+    private static string Money(decimal value) => CurrencyFormatter.Format(value);
 
     private static string FormatParty(string partyId, string partyName)
     {
@@ -281,7 +324,9 @@ public sealed class TransactionsList : INotifyPropertyChanged
             FormatParty(s.PartyId, s.PartyName),
             $"Bill {s.BillRefNo} · {s.BillDate:dd MMM yyyy}",
             detail,
-            Money(s.NetSales));
+            Money(s.NetSales),
+            SaleItem: s,
+            IsNegative: s.NetSales < 0);
     }
 
     private static TransactionRow ToRow(Return r, bool showSalesperson)
@@ -290,18 +335,23 @@ public sealed class TransactionsList : INotifyPropertyChanged
         if (showSalesperson && !string.IsNullOrWhiteSpace(r.SalespersonId))
             detail = string.IsNullOrWhiteSpace(detail) ? $"ID: {r.SalespersonId}" : $"{detail} · ID: {r.SalespersonId}";
 
+        var negativeAmount = -Math.Abs(r.NetSales);
         return new TransactionRow(
             FormatParty(r.PartyId, r.PartyName),
             $"Bill {r.BillRefNo} · {r.BillDate:dd MMM yyyy}",
             detail,
-            Money(r.NetSales));
+            Money(negativeAmount),
+            ReturnItem: r,
+            IsNegative: true);
     }
 
     private static TransactionRow ToRow(Amendment a) =>
         new(FormatParty(a.PartyId, a.PartyName),
             $"Bill {a.BillRefNo} · {a.BillDate:dd MMM yyyy}",
             a.AmendmentText,
-            Money(a.NetSales));
+            Money(a.NetSales),
+            AmendmentItem: a,
+            IsNegative: a.NetSales < 0);
 
     private void OnPropertyChanged([CallerMemberName] string? name = null)
         => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));

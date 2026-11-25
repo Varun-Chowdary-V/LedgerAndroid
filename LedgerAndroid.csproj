@@ -9,7 +9,7 @@
 		<SingleProject>true</SingleProject>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<ApplicationTitle>Ice Cream Shop Ledger</ApplicationTitle>
+		<ApplicationTitle>Sri Indira Marketing</ApplicationTitle>
 		<ApplicationId>com.ledgerandroid.app</ApplicationId>
 		<ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
 		<ApplicationVersion>1</ApplicationVersion>
@@ -23,8 +23,18 @@
 		<PackageReference Include="MailKit" Version="4.*" />
 	</ItemGroup>
 	<ItemGroup>
+		<!-- App Icon -->
+		<MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#0F766E" />
+
+		<!-- Splash Screen -->
+		<MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#0F766E" BaseSize="160,160" />
+
+		<!-- Images & Fonts -->
+		<MauiImage Include="Resources\Images\app_logo.svg" BaseSize="180,180" />
+		<MauiFont Include="Resources\Fonts\*" />
+
+		<!-- Raw Assets -->
 		<MauiAsset Include="Resources\Raw\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
-		<MauiAsset Include="Resources\Images\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
 	</ItemGroup>
 
 </Project>

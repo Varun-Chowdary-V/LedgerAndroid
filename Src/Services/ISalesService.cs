@@ -1,6 +1,7 @@
 namespace LedgerAndroid.Src.Services;
 
 using LedgerAndroid.Src.Models;
+using LedgerAndroid.Src.Utility;
 
 public interface ISalesService
 {
@@ -32,6 +33,7 @@ public interface ISalesService
     Task<IReadOnlyList<string>> GetDistinctPartiesAsync(CancellationToken ct = default);
     Task<IReadOnlyList<Party>> GetDistinctPartyListAsync(CancellationToken ct = default);
     Task<IReadOnlyList<string>> GetDistinctSalespeopleAsync(CancellationToken ct = default); // Admin only
+    Task<IReadOnlyList<MonthOption>> GetAvailableMonthsAsync(string? salespersonId = null, CancellationToken ct = default);
 
     // Data Entry operations
     Task<OperationResult> AddSaleAsync(Sale sale, CancellationToken ct = default);

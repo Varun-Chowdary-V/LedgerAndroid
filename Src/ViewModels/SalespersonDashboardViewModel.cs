@@ -1,7 +1,6 @@
 using LedgerAndroid.Src.Models;
 using LedgerAndroid.Src.Services;
 using LedgerAndroid.Src.Utility;
-using System.Globalization;
 using System.Windows.Input;
 
 namespace LedgerAndroid.Src.ViewModels;
@@ -14,8 +13,6 @@ public class SalespersonDashboardViewModel : BaseViewModel, IQueryAttributable
     /// <summary>Pushed route (registered in AppShell) the admin uses to open this page as a salesperson.</summary>
     public const string ViewAsRoute = "ViewSalesperson";
 
-    private static readonly CultureInfo IndiaCulture = new("en-IN");
-
     private readonly ISalesService _salesService;
     private readonly ISessionService _sessionService;
     private readonly IAliasService _aliasService;
@@ -24,8 +21,9 @@ public class SalespersonDashboardViewModel : BaseViewModel, IQueryAttributable
     private string _salespersonName = string.Empty;
     private int _salesCount;
     private decimal _salesAmount;
-    private int _historyCount;
-    private decimal _historyAmount;
+    // Sales History option disabled - currently unused
+    // private int _historyCount;
+    // private decimal _historyAmount;
     private int _returnsCount;
     private decimal _returnsAmount;
     private int _amendmentsCount;
@@ -34,6 +32,12 @@ public class SalespersonDashboardViewModel : BaseViewModel, IQueryAttributable
     private decimal _paidBillsAmount;
     private int _unpaidBillsCount;
     private decimal _notReceivedBillsAmount;
+    private bool _isCustomNoData;
+    private bool _isInitialLoading = true;
+    private string _customEmptyTitle = "No data";
+    private string _customEmptySubtitle = "No matching records in the selected custom range.";
+
+    public event Action? ScrollToTransactionsRequested;
 
     /// <summary>All time / Monthly / Financial year / Custom filter (bound to PeriodFilterView).</summary>
     public PeriodSelector Period { get; } = new();
@@ -52,7 +56,12 @@ public class SalespersonDashboardViewModel : BaseViewModel, IQueryAttributable
     public int SalesCount
     {
         get => _salesCount;
-        set => SetProperty(ref _salesCount, value);
+        set
+        {
+            SetProperty(ref _salesCount, value);
+            OnPropertyChanged(nameof(SalesAmountDisplay));
+            OnPropertyChanged(nameof(SalesCountDisplay));
+        }
     }
 
     public decimal SalesAmount
@@ -61,36 +70,58 @@ public class SalespersonDashboardViewModel : BaseViewModel, IQueryAttributable
         set
         {
             SetProperty(ref _salesAmount, value);
+            OnPropertyChanged(nameof(NetSalesAmount));
             OnPropertyChanged(nameof(SalesAmountDisplay));
+            OnPropertyChanged(nameof(SalesCountDisplay));
         }
     }
+
+    /// <summary>Net Sales after deducting Returns (Returns are negative).</summary>
+    public decimal NetSalesAmount => SalesAmount + ReturnsAmount;
 
     public string SalesAmountDisplay =>
-        $"Total: {SalesAmount.ToString("C", IndiaCulture)}";
+        Period.IsCustomMode && SalesCount == 0 && ReturnsCount == 0
+            ? "No data"
+            : CurrencyFormatter.Format(NetSalesAmount);
 
-    public int HistoryCount
-    {
-        get => _historyCount;
-        set => SetProperty(ref _historyCount, value);
-    }
+    public string SalesCountDisplay =>
+        Period.IsCustomMode && SalesCount == 0 && ReturnsCount == 0
+            ? "No sales"
+            : ReturnsAmount < 0
+                ? $"Gross {CurrencyFormatter.Format(SalesAmount)} · Returns {CurrencyFormatter.Format(ReturnsAmount)} · {SalesCount:N0} bills"
+                : $"Gross {CurrencyFormatter.Format(SalesAmount)} · {SalesCount:N0} bills";
 
-    public decimal HistoryAmount
-    {
-        get => _historyAmount;
-        set
-        {
-            SetProperty(ref _historyAmount, value);
-            OnPropertyChanged(nameof(HistoryAmountDisplay));
-        }
-    }
-
-    public string HistoryAmountDisplay =>
-        $"Total: {HistoryAmount.ToString("C", IndiaCulture)}";
+    // Sales History option disabled - currently unused
+    // public int HistoryCount
+    // {
+    //     get => _historyCount;
+    //     set => SetProperty(ref _historyCount, value);
+    // }
+    //
+    // public decimal HistoryAmount
+    // {
+    //     get => _historyAmount;
+    //     set
+    //     {
+    //         SetProperty(ref _historyAmount, value);
+    //         OnPropertyChanged(nameof(HistoryAmountDisplay));
+    //     }
+    // }
+    //
+    // public string HistoryAmountDisplay =>
+    //     CurrencyFormatter.Format(HistoryAmount);
 
     public int ReturnsCount
     {
         get => _returnsCount;
-        set => SetProperty(ref _returnsCount, value);
+        set
+        {
+            SetProperty(ref _returnsCount, value);
+            OnPropertyChanged(nameof(ReturnsAmountDisplay));
+            OnPropertyChanged(nameof(ReturnsCountDisplay));
+            OnPropertyChanged(nameof(SalesAmountDisplay));
+            OnPropertyChanged(nameof(SalesCountDisplay));
+        }
     }
 
     public decimal ReturnsAmount
@@ -99,17 +130,32 @@ public class SalespersonDashboardViewModel : BaseViewModel, IQueryAttributable
         set
         {
             SetProperty(ref _returnsAmount, value);
+            OnPropertyChanged(nameof(NetSalesAmount));
             OnPropertyChanged(nameof(ReturnsAmountDisplay));
+            OnPropertyChanged(nameof(SalesAmountDisplay));
+            OnPropertyChanged(nameof(SalesCountDisplay));
         }
     }
 
     public string ReturnsAmountDisplay =>
-        $"Total: {ReturnsAmount.ToString("C", IndiaCulture)}";
+        Period.IsCustomMode && ReturnsCount == 0
+            ? "No data"
+            : CurrencyFormatter.Format(ReturnsAmount);
+
+    public string ReturnsCountDisplay =>
+        Period.IsCustomMode && ReturnsCount == 0
+            ? "No returns"
+            : $"{ReturnsCount:N0} return bills";
 
     public int AmendmentsCount
     {
         get => _amendmentsCount;
-        set => SetProperty(ref _amendmentsCount, value);
+        set
+        {
+            SetProperty(ref _amendmentsCount, value);
+            OnPropertyChanged(nameof(AmendmentsAmountDisplay));
+            OnPropertyChanged(nameof(AmendmentsCountDisplay));
+        }
     }
 
     public decimal AmendmentsAmount
@@ -123,12 +169,24 @@ public class SalespersonDashboardViewModel : BaseViewModel, IQueryAttributable
     }
 
     public string AmendmentsAmountDisplay =>
-        $"Total: {AmendmentsAmount.ToString("C", IndiaCulture)}";
+        Period.IsCustomMode && AmendmentsCount == 0
+            ? "No data"
+            : CurrencyFormatter.Format(AmendmentsAmount);
+
+    public string AmendmentsCountDisplay =>
+        Period.IsCustomMode && AmendmentsCount == 0
+            ? "No amendments"
+            : $"{AmendmentsCount:N0} entries";
 
     public int PaidBillsCount
     {
         get => _paidBillsCount;
-        set => SetProperty(ref _paidBillsCount, value);
+        set
+        {
+            SetProperty(ref _paidBillsCount, value);
+            OnPropertyChanged(nameof(PaidBillsDisplay));
+            OnPropertyChanged(nameof(PaidBillsCountDisplay));
+        }
     }
 
     public decimal PaidBillsAmount
@@ -142,12 +200,24 @@ public class SalespersonDashboardViewModel : BaseViewModel, IQueryAttributable
     }
 
     public string PaidBillsDisplay =>
-        $"Amount: {PaidBillsAmount.ToString("C", IndiaCulture)}";
+        Period.IsCustomMode && PaidBillsCount == 0
+            ? "No data"
+            : CurrencyFormatter.Format(PaidBillsAmount);
+
+    public string PaidBillsCountDisplay =>
+        Period.IsCustomMode && PaidBillsCount == 0
+            ? "No paid bills"
+            : $"{PaidBillsCount:N0} bills";
 
     public int UnpaidBillsCount
     {
         get => _unpaidBillsCount;
-        set => SetProperty(ref _unpaidBillsCount, value);
+        set
+        {
+            SetProperty(ref _unpaidBillsCount, value);
+            OnPropertyChanged(nameof(NotReceivedBillsDisplay));
+            OnPropertyChanged(nameof(UnpaidBillsCountDisplay));
+        }
     }
 
     public decimal NotReceivedBillsAmount
@@ -161,7 +231,51 @@ public class SalespersonDashboardViewModel : BaseViewModel, IQueryAttributable
     }
 
     public string NotReceivedBillsDisplay =>
-        $"Amount: {NotReceivedBillsAmount.ToString("C", IndiaCulture)}";
+        Period.IsCustomMode && UnpaidBillsCount == 0
+            ? "No data"
+            : CurrencyFormatter.Format(NotReceivedBillsAmount);
+
+    public string UnpaidBillsCountDisplay =>
+        Period.IsCustomMode && UnpaidBillsCount == 0
+            ? "No pending bills"
+            : $"{UnpaidBillsCount:N0} bills";
+
+    public bool IsCustomNoData
+    {
+        get => _isCustomNoData;
+        private set
+        {
+            SetProperty(ref _isCustomNoData, value);
+            OnPropertyChanged(nameof(HasSummaryData));
+            OnPropertyChanged(nameof(ShowSummaryContent));
+        }
+    }
+
+    public bool IsInitialLoading
+    {
+        get => _isInitialLoading;
+        private set
+        {
+            if (SetProperty(ref _isInitialLoading, value))
+                OnPropertyChanged(nameof(ShowSummaryContent));
+        }
+    }
+
+    public bool HasSummaryData => !IsCustomNoData;
+
+    public bool ShowSummaryContent => HasSummaryData && !IsInitialLoading;
+
+    public string CustomEmptyTitle
+    {
+        get => _customEmptyTitle;
+        private set => SetProperty(ref _customEmptyTitle, value);
+    }
+
+    public string CustomEmptySubtitle
+    {
+        get => _customEmptySubtitle;
+        private set => SetProperty(ref _customEmptySubtitle, value);
+    }
 
     /// <summary>True when an admin opened this page from the admin dashboard (shows the Back button).</summary>
     public bool CanGoBack => _viewedSalesperson is not null;
@@ -169,6 +283,7 @@ public class SalespersonDashboardViewModel : BaseViewModel, IQueryAttributable
     public ICommand LoadDataCommand { get; }
     public ICommand GoBackCommand { get; }
     public ICommand OpenDataEntryCommand { get; }
+    public ICommand FilterTransactionsCommand { get; }
 
     public SalespersonDashboardViewModel(
         ISalesService salesService,
@@ -182,7 +297,12 @@ public class SalespersonDashboardViewModel : BaseViewModel, IQueryAttributable
         LoadDataCommand = new Command(async () => await LoadDataAsync());
         GoBackCommand = new Command(async () => await Shell.Current.GoToAsync(".."));
         OpenDataEntryCommand = new Command(async () => await Shell.Current.GoToAsync("DataEntryPage"));
-        Transactions = new TransactionsList(_salesService, () => Period.Range, () => _salespersonId);
+        FilterTransactionsCommand = new Command<string>(async (key) => await FilterTransactionsAsync(key));
+        Transactions = new TransactionsList(
+            _salesService,
+            () => Period.Range,
+            () => _salespersonId,
+            () => Period.IsCustomMode && !Period.HasCustomApplied);
         Period.Changed += () => _ = LoadDataAsync();
     }
 
@@ -230,6 +350,30 @@ public class SalespersonDashboardViewModel : BaseViewModel, IQueryAttributable
             }
             _salespersonId = spId;
 
+            var availableMonths = await _salesService.GetAvailableMonthsAsync(spId);
+            Period.SetAvailableMonths(availableMonths);
+
+            if (Period.IsCustomMode && !Period.HasCustomApplied)
+            {
+                SalesCount = 0;
+                SalesAmount = 0;
+                ReturnsCount = 0;
+                ReturnsAmount = 0;
+                AmendmentsCount = 0;
+                AmendmentsAmount = 0;
+                PaidBillsCount = 0;
+                PaidBillsAmount = 0;
+                UnpaidBillsCount = 0;
+                NotReceivedBillsAmount = 0;
+
+                CustomEmptyTitle = "No data";
+                CustomEmptySubtitle = "Pick From and To dates above, then tap Apply.";
+                IsCustomNoData = true;
+                RefreshSummaryDisplayProperties();
+                await Transactions.ReloadAsync();
+                return;
+            }
+
             var (from, to) = Period.Range;
             var salesFilter = new SalesFilter
             {
@@ -252,7 +396,7 @@ public class SalespersonDashboardViewModel : BaseViewModel, IQueryAttributable
 
             // Totals cover ALL matching rows
             var salesTotals = await _salesService.GetSalesTotalsAsync(salesFilter);
-            var historyTotals = await _salesService.GetSalesHistoryTotalsAsync(salesFilter);
+            // var historyTotals = await _salesService.GetSalesHistoryTotalsAsync(salesFilter); // Sales History disabled
             var returnTotals = await _salesService.GetReturnsTotalsAsync(returnFilter);
             var amendmentTotals = await _salesService.GetAmendmentsTotalsAsync(amendmentFilter);
             var paymentTotals = await _salesService.GetPaymentTotalsAsync(salesFilter);
@@ -260,8 +404,8 @@ public class SalespersonDashboardViewModel : BaseViewModel, IQueryAttributable
             SalesCount = salesTotals.BillCount;
             SalesAmount = salesTotals.NetSalesSum;
 
-            HistoryCount = historyTotals.BillCount;
-            HistoryAmount = historyTotals.NetSalesSum;
+            // HistoryCount = historyTotals.BillCount; // Sales History disabled
+            // HistoryAmount = historyTotals.NetSalesSum; // Sales History disabled
 
             ReturnsCount = returnTotals.BillCount;
             ReturnsAmount = returnTotals.NetSalesSum;
@@ -274,6 +418,18 @@ public class SalespersonDashboardViewModel : BaseViewModel, IQueryAttributable
             UnpaidBillsCount = paymentTotals.NotReceivedCount;
             NotReceivedBillsAmount = paymentTotals.NotReceivedAmount;
 
+            if (Period.IsCustomMode && SalesCount == 0 && ReturnsCount == 0 && AmendmentsCount == 0)
+            {
+                CustomEmptyTitle = "No data";
+                CustomEmptySubtitle = "No sales, returns, or amendments found in the selected custom date range.";
+                IsCustomNoData = true;
+            }
+            else
+            {
+                IsCustomNoData = false;
+            }
+
+            RefreshSummaryDisplayProperties();
             await Transactions.ReloadAsync();
         }
         catch (Exception ex)
@@ -283,7 +439,38 @@ public class SalespersonDashboardViewModel : BaseViewModel, IQueryAttributable
         }
         finally
         {
+            IsInitialLoading = false;
             IsBusy = false;
         }
+    }
+
+    private void RefreshSummaryDisplayProperties()
+    {
+        OnPropertyChanged(nameof(NetSalesAmount));
+        OnPropertyChanged(nameof(SalesAmountDisplay));
+        OnPropertyChanged(nameof(SalesCountDisplay));
+        OnPropertyChanged(nameof(ReturnsAmountDisplay));
+        OnPropertyChanged(nameof(ReturnsCountDisplay));
+        OnPropertyChanged(nameof(AmendmentsAmountDisplay));
+        OnPropertyChanged(nameof(AmendmentsCountDisplay));
+        OnPropertyChanged(nameof(PaidBillsDisplay));
+        OnPropertyChanged(nameof(PaidBillsCountDisplay));
+        OnPropertyChanged(nameof(NotReceivedBillsDisplay));
+        OnPropertyChanged(nameof(UnpaidBillsCountDisplay));
+    }
+
+    private async Task FilterTransactionsAsync(string? filterKey)
+    {
+        var type = filterKey switch
+        {
+            "Paid" => TransactionType.Paid,
+            "NotRecorded" => TransactionType.NotRecorded,
+            "Returns" => TransactionType.Returns,
+            "Amendments" => TransactionType.Amendments,
+            _ => TransactionType.Sales
+        };
+
+        await Transactions.SelectTypeAsync(type);
+        ScrollToTransactionsRequested?.Invoke();
     }
 }

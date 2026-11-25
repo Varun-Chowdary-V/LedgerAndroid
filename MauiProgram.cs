@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using LedgerAndroid.Src.Services;
 using LedgerAndroid.Src.Models;
+using LedgerAndroid.Src.Utility;
 using LedgerAndroid.Src.ViewModels;
 using LedgerAndroid.Src.Views;
 using Microsoft.Maui;
@@ -15,9 +16,9 @@ public static class MauiProgram
         var salt = "";
         BuildConfig.Users[0] = new User
         {
-            Username = "adminLedger",
+            Username = "admin",
             Role = Role.Admin,
-            PasswordHash = AuthService.HashPassword("Admin@ledger@123", out salt),
+            PasswordHash = AuthService.HashPassword("Admin@@", out salt),
             Salt = salt
         };
 
@@ -52,6 +53,10 @@ public static class MauiProgram
         builder.Services.AddTransient<SalespersonDashboardViewModel>();
         builder.Services.AddTransient<DataEntryViewModel>();
         builder.Services.AddTransient<DataEntryPage>();
+        builder.Services.AddTransient<TransactionDetailViewModel>();
+        builder.Services.AddTransient<TransactionDetailPage>();
+
+        SmoothScrollHelper.ConfigureAndroidScrollHandlers();
 
         return builder.Build();
     }

@@ -1,30 +1,66 @@
-﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
 
-    <!-- Note: For Android please see also Platforms\Android\Resources\values\colors.xml -->
+    <!-- Sales Ledger Theme: Emerald Teal + Warm Ivory + Burnt Amber -->
+    <!-- Note: For Android Chrome please see also Platforms\Android\Resources\values\colors.xml -->
 
-    <Color x:Key="Primary">#512BD4</Color>
-    <Color x:Key="PrimaryDark">#ac99ea</Color>
-    <Color x:Key="PrimaryDarkText">#242424</Color>
-    <Color x:Key="Secondary">#DFD8F7</Color>
-    <Color x:Key="SecondaryContainer">#EFEAFB</Color>
-    <Color x:Key="SecondaryDarkText">#9880e5</Color>
-    <Color x:Key="Tertiary">#2B0B98</Color>
+    <!-- Brand & Primary Accents -->
+    <Color x:Key="Primary">#0F766E</Color>                 <!-- Emerald Teal 700 -->
+    <Color x:Key="PrimaryDark">#2DD4BF</Color>             <!-- Bright Mint Teal 400 -->
+    <Color x:Key="PrimaryDarkText">#042F2E</Color>         <!-- Deep Teal Ink on PrimaryDark -->
+    <Color x:Key="Secondary">#B45309</Color>               <!-- Warm Burnt Amber 700 -->
+    <Color x:Key="SecondaryDark">#F59E0B</Color>           <!-- Bright Amber Gold -->
+    <Color x:Key="SecondaryContainer">#E6F2EF</Color>      <!-- Soft Sage Mint Card Tint (Light) -->
+    <Color x:Key="SecondaryContainerDark">#172B28</Color>  <!-- Deep Jade Card Tint (Dark) -->
+    <Color x:Key="SecondaryDarkText">#5EEAD4</Color>       <!-- Aquamarine Accent Text (Dark) -->
+    <Color x:Key="Tertiary">#115E59</Color>                <!-- Deep Pine Teal 800 -->
+    <Color x:Key="TertiaryDark">#0B4642</Color>            <!-- Deeper Forest Teal -->
 
-    <Color x:Key="White">White</Color>
-    <Color x:Key="Black">Black</Color>
-    <Color x:Key="Magenta">#D600AA</Color>
-    <Color x:Key="MidnightBlue">#190649</Color>
-    <Color x:Key="OffBlack">#1f1f1f</Color>
+    <!-- Surfaces & Canvas (Tinted Light + Adaptive Dark) -->
+    <Color x:Key="PageBackground">#F6F4EF</Color>          <!-- Warm Alabaster Ivory -->
+    <Color x:Key="PageBackgroundDark">#0D1413</Color>      <!-- Obsidian Jade -->
+    <Color x:Key="CardSurface">#FFFFFF</Color>             <!-- Crisp Card on Warm Ivory -->
+    <Color x:Key="CardSurfaceDark">#162220</Color>         <!-- Elevated Charcoal Jade -->
+    <Color x:Key="InputSurface">#FDFCF9</Color>            <!-- Soft Cream Input Fill (Light) -->
+    <Color x:Key="InputSurfaceDark">#1E2E2B</Color>        <!-- Slate Jade Input Fill (Dark) -->
+    <Color x:Key="SubtleSurface">#E8EAE6</Color>           <!-- Warm Stone Pill / Sub-panel (Light) -->
+    <Color x:Key="SubtleSurfaceDark">#223532</Color>       <!-- Muted Jade Pill / Sub-panel (Dark) -->
+    <Color x:Key="CardBorder">#D4DFDC</Color>              <!-- Warm Sage Border (Light) -->
+    <Color x:Key="CardBorderDark">#283D39</Color>          <!-- Jade Border (Dark) -->
 
-    <Color x:Key="Gray100">#E1E1E1</Color>
-    <Color x:Key="Gray200">#C8C8C8</Color>
-    <Color x:Key="Gray300">#ACACAC</Color>
-    <Color x:Key="Gray400">#919191</Color>
-    <Color x:Key="Gray500">#6E6E6E</Color>
-    <Color x:Key="Gray600">#404040</Color>
-    <Color x:Key="Gray900">#212121</Color>
-    <Color x:Key="Gray950">#141414</Color>
+    <!-- Semantic Financial Status Tokens -->
+    <Color x:Key="PaidText">#15803D</Color>
+    <Color x:Key="PaidTextDark">#4ADE80</Color>
+    <Color x:Key="PaidContainer">#DCFCE7</Color>
+    <Color x:Key="PaidContainerDark">#133322</Color>
+
+    <Color x:Key="PendingText">#B45309</Color>
+    <Color x:Key="PendingTextDark">#FBBF24</Color>
+    <Color x:Key="PendingContainer">#FEF3C7</Color>
+    <Color x:Key="PendingContainerDark">#3A270B</Color>
+
+    <Color x:Key="DangerText">#B91C1C</Color>
+    <Color x:Key="DangerTextDark">#F87171</Color>
+    <Color x:Key="DangerContainer">#FEE2E2</Color>
+    <Color x:Key="DangerContainerDark">#3B181A</Color>
+
+    <!-- Warm Neutrals -->
+    <Color x:Key="White">#FFFFFF</Color>
+    <Color x:Key="TextOnPrimary">#FFFFFF</Color>
+    <Color x:Key="Transparent">Transparent</Color>
+    <Color x:Key="Black">#141C1A</Color>
+    <Color x:Key="Magenta">#B45309</Color>
+    <Color x:Key="MidnightBlue">#0F2926</Color>
+    <Color x:Key="OffBlack">#0D1413</Color>
+
+    <Color x:Key="Gray100">#EAECE9</Color>
+    <Color x:Key="Gray200">#D5DBD8</Color>
+    <Color x:Key="Gray300">#B0BBB8</Color>
+    <Color x:Key="Gray400">#8C9996</Color>
+    <Color x:Key="Gray500">#647370</Color>
+    <Color x:Key="Gray600">#465451</Color>
+    <Color x:Key="Gray900">#1E2624</Color>
+    <Color x:Key="Gray950">#111716</Color>
 
     <SolidColorBrush x:Key="PrimaryBrush" Color="{StaticResource Primary}"/>
     <SolidColorBrush x:Key="SecondaryBrush" Color="{StaticResource Secondary}"/>

@@ -10,24 +10,28 @@
 
     <!-- Hamburger menu header: who is signed in -->
     <Shell.FlyoutHeader>
-        <Grid BackgroundColor="{StaticResource Primary}"
+        <Grid BackgroundColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource CardSurfaceDark}}"
               Padding="20,40,20,20"
-              RowDefinitions="Auto,Auto,Auto"
-              RowSpacing="2">
-            <Label Grid.Row="0"
-                   Text="Sri Indira Marketing"
-                   TextColor="White"
-                   FontSize="18"
-                   FontAttributes="Bold" />
-            <Label Grid.Row="1"
-                   Text="{Binding UserDisplay, StringFormat='Signed in as {0}'}"
-                   TextColor="White"
-                   FontSize="13" />
-            <Label Grid.Row="2"
-                   Text="{Binding RoleDisplay}"
-                   TextColor="White"
-                   FontSize="12"
-                   Opacity="0.85" />
+              ColumnDefinitions="Auto,*"
+              ColumnSpacing="14">
+            <Image Grid.Column="0"
+                   Source="app_logo.png"
+                   HeightRequest="46"
+                   WidthRequest="46"
+                   VerticalOptions="Center" />
+            <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
+                <Label Text="Sri Indira Marketing"
+                       TextColor="{StaticResource TextOnPrimary}"
+                       FontSize="18"
+                       FontAttributes="Bold" />
+                <Label Text="{Binding UserDisplay, StringFormat='Signed in as {0}'}"
+                       TextColor="{StaticResource TextOnPrimary}"
+                       FontSize="13" />
+                <Label Text="{Binding RoleDisplay}"
+                       TextColor="{StaticResource TextOnPrimary}"
+                       FontSize="12"
+                       Opacity="0.85" />
+            </VerticalStackLayout>
         </Grid>
     </Shell.FlyoutHeader>
 
@@ -58,7 +62,7 @@
     <!-- Data Entry menu item (accessible when signed in) -->
     <ShellContent
         x:Name="DataEntryItem"
-        Title="➕ Data Entry &amp; Forms"
+        Title="Data Entry"
         Route="DataEntryPage"
         ContentTemplate="{DataTemplate views:DataEntryPage}" />
 

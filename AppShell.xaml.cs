@@ -24,6 +24,7 @@ public partial class AppShell : Shell
         // Being pushed gives it a back arrow and lets "..": navigate back to the admin dashboard.
         Routing.RegisterRoute(SalespersonDashboardViewModel.ViewAsRoute, typeof(SalespersonDashboardPage));
         Routing.RegisterRoute("DataEntryPage", typeof(DataEntryPage));
+        Routing.RegisterRoute(TransactionDetailViewModel.Route, typeof(TransactionDetailPage));
 
         BindingContext = this;
         ApplyRole(null);

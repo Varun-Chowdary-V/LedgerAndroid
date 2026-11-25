@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Globalization;
 using System.Windows.Input;
 using LedgerAndroid.Src.Models;
 using LedgerAndroid.Src.Services;
@@ -9,8 +8,6 @@ namespace LedgerAndroid.Src.ViewModels;
 
 public sealed class DataEntryViewModel : BaseViewModel
 {
-    private static readonly CultureInfo IndiaCulture = new("en-IN");
-
     private readonly ISalesService _salesService;
     private readonly IAliasService _aliasService;
 
@@ -370,7 +367,7 @@ public sealed class DataEntryViewModel : BaseViewModel
             var result = await _salesService.AddSaleAsync(sale);
             if (result.Success)
             {
-                SuccessMessage = $"✓ Sale '{sale.BillRefNo}' recorded successfully! ({netSales.ToString("C", IndiaCulture)})";
+                SuccessMessage = $"✓ Sale '{sale.BillRefNo}' recorded successfully! ({CurrencyFormatter.Format(netSales)})";
                 // Reset form
                 SaleBillRefNo = string.Empty;
                 SaleNetSalesText = string.Empty;
@@ -482,14 +479,14 @@ public sealed class DataEntryViewModel : BaseViewModel
                 SalespersonRaw = ReturnSelectedSalesperson.DisplayName,
                 PartyId = ReturnSelectedParty.Id,
                 PartyName = ReturnSelectedParty.Name,
-                NetSales = netSales,
+                NetSales = -Math.Abs(netSales),
                 Reason = ReturnSelectedReason
             };
 
             var result = await _salesService.AddReturnAsync(ret);
             if (result.Success)
             {
-                SuccessMessage = $"✓ Return for bill '{ret.BillRefNo}' recorded successfully! ({netSales.ToString("C", IndiaCulture)})";
+                SuccessMessage = $"✓ Return for bill '{ret.BillRefNo}' recorded successfully! ({CurrencyFormatter.Format(ret.NetSales)})";
                 ReturnBillRefNo = string.Empty;
                 ReturnNetSalesText = string.Empty;
                 await LoadLookupsAsync();
@@ -578,7 +575,7 @@ public sealed class DataEntryViewModel : BaseViewModel
         ClearMessages();
         if (string.IsNullOrWhiteSpace(SalesmanId))
         {
-            StatusErrorMessage = "Salesman ID code (e.g. SMN00008) is required.";
+            StatusErrorMessage = "Salesman ID code (e.g. SMN00000) is required.";
             return;
         }
 

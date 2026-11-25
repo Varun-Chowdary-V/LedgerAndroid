@@ -36,13 +36,10 @@ public sealed class PeriodSelector : INotifyPropertyChanged
 
     public PeriodSelector()
     {
-        foreach (var m in PeriodOptions.BuildMonths(24))
-            MonthOptions.Add(m);
+        // MonthOptions are populated dynamically via SetAvailableMonths so empty months are hidden.
         foreach (var fy in PeriodOptions.BuildFinancialYears(6))
             FinancialYearOptions.Add(fy);
 
-        // Defaults (current month / current FY), used once the matching button is pressed
-        _selectedMonth = MonthOptions.FirstOrDefault();
         _selectedFinancialYear = FinancialYearOptions.FirstOrDefault();
 
         SelectAllTimeCommand = new Command(() => SwitchMode(FilterMode.AllTime));
@@ -57,6 +54,43 @@ public sealed class PeriodSelector : INotifyPropertyChanged
     public bool IsMonthlyMode => _mode == FilterMode.Monthly;
     public bool IsFinancialYearMode => _mode == FilterMode.FinancialYear;
     public bool IsCustomMode => _mode == FilterMode.Custom;
+    public bool HasCustomApplied => _mode == FilterMode.Custom && _appliedCustomRange.From.HasValue && _appliedCustomRange.To.HasValue;
+    public bool HasAvailableMonths => MonthOptions.Count > 0;
+    public bool ShowMonthlyPicker => IsMonthlyMode && HasAvailableMonths;
+    public bool ShowNoMonthsMessage => IsMonthlyMode && !HasAvailableMonths;
+
+    /// <summary>Populates available months containing at least 1 record, preserving valid selection.</summary>
+    public void SetAvailableMonths(IReadOnlyList<MonthOption> months)
+    {
+        var sameOrder = MonthOptions.Count == months.Count &&
+                        MonthOptions.Select(m => (m.Year, m.Month))
+                            .SequenceEqual(months.Select(m => (m.Year, m.Month)));
+
+        if (sameOrder)
+            return;
+
+        var previous = _selectedMonth;
+        MonthOptions.Clear();
+        foreach (var m in months)
+            MonthOptions.Add(m);
+
+        var matching = previous is not null
+            ? MonthOptions.FirstOrDefault(m => m.Year == previous.Year && m.Month == previous.Month)
+            : null;
+
+        _selectedMonth = matching ?? MonthOptions.FirstOrDefault();
+        OnPropertyChanged(nameof(SelectedMonth));
+        OnPropertyChanged(nameof(HasAvailableMonths));
+        OnPropertyChanged(nameof(ShowMonthlyPicker));
+        OnPropertyChanged(nameof(ShowNoMonthsMessage));
+        OnPropertyChanged(nameof(Description));
+
+        if (_mode == FilterMode.Monthly &&
+            (previous is null || _selectedMonth is null || previous != _selectedMonth))
+        {
+            Changed?.Invoke();
+        }
+    }
 
     public MonthOption? SelectedMonth
     {
@@ -117,6 +151,9 @@ public sealed class PeriodSelector : INotifyPropertyChanged
     {
         get
         {
+            if (_mode == FilterMode.Monthly && MonthOptions.Count == 0)
+                return "No months with records available";
+
             var (from, to) = Range;
             if (from is null || to is null)
                 return _mode == FilterMode.Custom
@@ -132,17 +169,19 @@ public sealed class PeriodSelector : INotifyPropertyChanged
 
         _mode = mode;
         ValidationMessage = null;
+        if (mode == FilterMode.Custom)
+            _appliedCustomRange = (null, null);
+
         OnPropertyChanged(nameof(Mode));
         OnPropertyChanged(nameof(IsAllTimeMode));
         OnPropertyChanged(nameof(IsMonthlyMode));
         OnPropertyChanged(nameof(IsFinancialYearMode));
         OnPropertyChanged(nameof(IsCustomMode));
+        OnPropertyChanged(nameof(HasCustomApplied));
+        OnPropertyChanged(nameof(ShowMonthlyPicker));
+        OnPropertyChanged(nameof(ShowNoMonthsMessage));
 
-        // Custom waits for the Apply button; the others reload immediately.
-        if (mode == FilterMode.Custom)
-            OnPropertyChanged(nameof(Description));
-        else
-            RaiseChanged();
+        RaiseChanged();
     }
 
     private void ApplyCustomRange()
@@ -155,6 +194,7 @@ public sealed class PeriodSelector : INotifyPropertyChanged
 
         ValidationMessage = null;
         _appliedCustomRange = (_customFrom.Date, _customTo.Date.AddDays(1).AddTicks(-1));
+        OnPropertyChanged(nameof(HasCustomApplied));
         RaiseChanged();
     }
 

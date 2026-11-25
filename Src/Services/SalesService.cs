@@ -77,6 +77,9 @@ public sealed class SalesService : ISalesService
 
         foreach (var ret in wb.Returns)
         {
+            if (ret.NetSales > 0)
+                ret.NetSales = -ret.NetSales;
+
             if (string.IsNullOrWhiteSpace(ret.SalespersonId))
                 ret.SalespersonId = IdGenerator.ExtractSalespersonId(ret.SalespersonRaw);
             else
@@ -394,6 +397,8 @@ public sealed class SalesService : ISalesService
         if (string.IsNullOrWhiteSpace(ret.Month))
             ret.Month = ret.BillDate.ToString("MMM-yyyy").ToUpperInvariant();
 
+        ret.NetSales = -Math.Abs(ret.NetSales);
+
         wb.Returns.Insert(0, ret);
         await _cacheService.SaveAsync(wb, ct);
         return OperationResult.Ok($"Return for bill {ret.BillRefNo} added successfully.");
@@ -445,6 +450,54 @@ public sealed class SalesService : ISalesService
             .ToList();
 
         return salespersonIds;
+    }
+
+    public async Task<IReadOnlyList<MonthOption>> GetAvailableMonthsAsync(string? salespersonId = null, CancellationToken ct = default)
+    {
+        var wb = await GetWorkbookAsync(ct);
+        var monthSet = new HashSet<(int Year, int Month)>();
+        var targetSp = string.IsNullOrWhiteSpace(salespersonId) ? null : salespersonId.Trim();
+
+        IEnumerable<Sale> sales = wb.Sales;
+        IEnumerable<Return> returns = wb.Returns;
+        IEnumerable<Amendment> amendments = wb.Amendments;
+
+        if (targetSp != null)
+        {
+            var matchedSales = sales.Where(s => string.Equals(s.SalespersonId?.Trim(), targetSp, StringComparison.OrdinalIgnoreCase)).ToList();
+            sales = matchedSales;
+            returns = returns.Where(r => string.Equals(r.SalespersonId?.Trim(), targetSp, StringComparison.OrdinalIgnoreCase));
+
+            var spBills = matchedSales
+                .Select(s => s.BillRefNo)
+                .Where(b => !string.IsNullOrWhiteSpace(b))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            amendments = amendments.Where(a => spBills.Contains(a.BillRefNo));
+        }
+
+        foreach (var s in sales)
+        {
+            if (s.BillDate.Year >= 2000)
+                monthSet.Add((s.BillDate.Year, s.BillDate.Month));
+        }
+
+        foreach (var r in returns)
+        {
+            if (r.BillDate.Year >= 2000)
+                monthSet.Add((r.BillDate.Year, r.BillDate.Month));
+        }
+
+        foreach (var a in amendments)
+        {
+            if (a.BillDate.Year >= 2000)
+                monthSet.Add((a.BillDate.Year, a.BillDate.Month));
+        }
+
+        return monthSet
+            .OrderByDescending(m => m.Year)
+            .ThenByDescending(m => m.Month)
+            .Select(m => new MonthOption(m.Year, m.Month))
+            .ToList();
     }
 
     public async Task<RefreshResult> RefreshAsync(CancellationToken ct = default)

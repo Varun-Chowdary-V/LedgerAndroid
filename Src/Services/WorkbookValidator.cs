@@ -10,14 +10,14 @@ public sealed class WorkbookValidator : IWorkbookValidator
     {
         var result = new ValidationResult { IsValid = true };
 
-        // Check required sheets exist
-        var requiredSheets = new[] { Constants.SalesSheetName, Constants.SalesHistorySheetName, Constants.ReturnSheetName, Constants.AmendmentSheetName };
+        // Check required sheets exist (Sales History option disabled)
+        var requiredSheets = new[] { Constants.SalesSheetName, /* Constants.SalesHistorySheetName, */ Constants.ReturnSheetName, Constants.AmendmentSheetName };
 
-        // Check that at least Sales sheet exists and has data
-        if (workbook.Sales.Count == 0 && workbook.SalesHistory.Count == 0)
+        // Check that Sales sheet exists and has data
+        if (workbook.Sales.Count == 0 /* && workbook.SalesHistory.Count == 0 */)
         {
             result.IsValid = false;
-            result.ErrorMessage = "Workbook must contain at least one of: Sales or Sales History sheet";
+            result.ErrorMessage = "Workbook must contain data in the Sales sheet";
             return result;
         }
 
@@ -61,9 +61,9 @@ public sealed class WorkbookValidator : IWorkbookValidator
         result.Warnings = new List<string>();
 
         // Warn if most payment statuses are Not Recorded
-        var totalBills = workbook.Sales.Count + workbook.SalesHistory.Count + workbook.Returns.Count;
+        var totalBills = workbook.Sales.Count /* + workbook.SalesHistory.Count */ + workbook.Returns.Count;
         var paidBills = workbook.Sales.Count(s => s.PaymentStatus == PaymentStatus.Paid)
-                      + workbook.SalesHistory.Count(s => s.PaymentStatus == PaymentStatus.Paid);
+                      /* + workbook.SalesHistory.Count(s => s.PaymentStatus == PaymentStatus.Paid) */;
 
         if (totalBills > 0 && (paidBills / totalBills) < 0.01m)
         {

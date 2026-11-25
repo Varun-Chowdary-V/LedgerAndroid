@@ -9,5 +9,17 @@ public partial class LoginPage : ContentPage
         InitializeComponent();
         BindingContext = viewModel;
     }
-    
+
+    protected override async void OnAppearing()
+    {
+        base.OnAppearing();
+        LoginContent.Opacity = 0;
+        LoginContent.TranslationY = 14;
+        BrandLogoImage.Scale = 0.88;
+
+        await Task.WhenAll(
+            LoginContent.FadeToAsync(1.0, 280, Easing.CubicOut),
+            LoginContent.TranslateToAsync(0, 0, 280, Easing.CubicOut),
+            BrandLogoImage.ScaleToAsync(1.0, 320, Easing.SpringOut));
+    }
 }

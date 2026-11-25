@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:views="clr-namespace:LedgerAndroid.Src.Views"
+             xmlns:viewmodels="clr-namespace:LedgerAndroid.Src.ViewModels"
              x:Class="LedgerAndroid.Src.Views.TransactionsView">
 
     <!-- BindingContext must be a TransactionsList: <views:TransactionsView BindingContext="{Binding Transactions}" /> -->
-    <Frame Padding="15" CornerRadius="8">
+    <Frame Padding="15" CornerRadius="10">
         <VerticalStackLayout Spacing="10">
-            <Label Text="Transactions" FontSize="16" FontAttributes="Bold" />
+            <Label Text="Transactions" Style="{StaticResource SectionTitle}" FontSize="16" />
 
             <!-- Type / Status filters -->
             <VerticalStackLayout Spacing="6">
@@ -14,31 +16,34 @@
                 <Grid ColumnDefinitions="*,*,*" ColumnSpacing="6">
                     <Button Grid.Column="0" Text="All Sales" Command="{Binding SelectSalesCommand}"
                             FontSize="11" Padding="2" CornerRadius="8"
-                            BackgroundColor="{StaticResource Gray200}" TextColor="{StaticResource Gray900}">
+                            BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
+                            TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsSalesSelected}" Value="True">
                                 <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                <Setter Property="TextColor" Value="White" />
+                                <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
                             </DataTrigger>
                         </Button.Triggers>
                     </Button>
                     <Button Grid.Column="1" Text="Paid" Command="{Binding SelectPaidCommand}"
                             FontSize="11" Padding="2" CornerRadius="8"
-                            BackgroundColor="{StaticResource Gray200}" TextColor="{StaticResource Gray900}">
+                            BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
+                            TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsPaidSelected}" Value="True">
-                                <Setter Property="BackgroundColor" Value="#2E7D32" />
-                                <Setter Property="TextColor" Value="White" />
+                                <Setter Property="BackgroundColor" Value="{StaticResource PaidText}" />
+                                <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
                             </DataTrigger>
                         </Button.Triggers>
                     </Button>
                     <Button Grid.Column="2" Text="Not Recorded" Command="{Binding SelectNotRecordedCommand}"
                             FontSize="11" Padding="2" CornerRadius="8"
-                            BackgroundColor="{StaticResource Gray200}" TextColor="{StaticResource Gray900}">
+                            BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
+                            TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsNotRecordedSelected}" Value="True">
-                                <Setter Property="BackgroundColor" Value="#E65100" />
-                                <Setter Property="TextColor" Value="White" />
+                                <Setter Property="BackgroundColor" Value="{StaticResource PendingText}" />
+                                <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
                             </DataTrigger>
                         </Button.Triggers>
                     </Button>
@@ -48,60 +53,80 @@
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
                     <Button Grid.Column="0" Text="Returns" Command="{Binding SelectReturnsCommand}"
                             FontSize="11" Padding="2" CornerRadius="8"
-                            BackgroundColor="{StaticResource Gray200}" TextColor="{StaticResource Gray900}">
+                            BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
+                            TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsReturnsSelected}" Value="True">
                                 <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                <Setter Property="TextColor" Value="White" />
+                                <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
                             </DataTrigger>
                         </Button.Triggers>
                     </Button>
                     <Button Grid.Column="1" Text="Amendments" Command="{Binding SelectAmendmentsCommand}"
                             FontSize="11" Padding="2" CornerRadius="8"
-                            BackgroundColor="{StaticResource Gray200}" TextColor="{StaticResource Gray900}">
+                            BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
+                            TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsAmendmentsSelected}" Value="True">
                                 <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                <Setter Property="TextColor" Value="White" />
+                                <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
                             </DataTrigger>
                         </Button.Triggers>
                     </Button>
                 </Grid>
             </VerticalStackLayout>
 
-            <Label Text="{Binding Summary}" FontSize="12" TextColor="{StaticResource Gray600}" />
+            <Label Text="{Binding Summary}" Style="{StaticResource CaptionText}" />
 
-            <ActivityIndicator IsRunning="{Binding IsLoading}"
-                               IsVisible="{Binding IsLoading}"
-                               Color="{StaticResource Primary}"
-                               HorizontalOptions="Center" />
+            <views:LoadingBarView IsLoading="{Binding IsLoading}"
+                                  LoadingText="Loading..." />
 
-            <Label Text="{Binding Error}" TextColor="Red" FontSize="12" IsVisible="{Binding HasError}" />
+            <Label Text="{Binding Error}"
+                   TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
+                   FontSize="12" IsVisible="{Binding HasError}" />
 
             <!-- Rows (page is already inside the dashboard's ScrollView, so a plain bindable layout is used) -->
-            <VerticalStackLayout Spacing="0" BindableLayout.ItemsSource="{Binding Items}">
+            <VerticalStackLayout x:Name="RowsStack" Spacing="0" BindableLayout.ItemsSource="{Binding Items}">
                 <BindableLayout.ItemTemplate>
-                    <DataTemplate>
+                    <DataTemplate x:DataType="viewmodels:TransactionRow">
                         <VerticalStackLayout Spacing="6" Padding="0,8,0,0">
-                            <BoxView HeightRequest="1" Color="{StaticResource Gray200}" />
-                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                            <VerticalStackLayout.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type viewmodels:TransactionsList}}, Path=OpenDetailCommand}"
+                                                      CommandParameter="{Binding .}" />
+                            </VerticalStackLayout.GestureRecognizers>
+                            <BoxView HeightRequest="1"
+                                     Color="{AppThemeBinding Light={StaticResource CardBorder}, Dark={StaticResource CardBorderDark}}" />
+                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Padding="0,4">
                                 <VerticalStackLayout Grid.Column="0" Spacing="2">
-                                    <Label Text="{Binding Title}" FontSize="14" FontAttributes="Bold" LineBreakMode="TailTruncation" />
-                                    <Label Text="{Binding Subtitle}" FontSize="12" TextColor="{StaticResource Gray600}" />
-                                    <Label Text="{Binding Detail}" FontSize="11" TextColor="{StaticResource Gray500}"
+                                    <Label Text="{Binding Title}" FontFamily="OpenSansSemibold" FontSize="14" LineBreakMode="TailTruncation" />
+                                    <Label Text="{Binding Subtitle}" Style="{StaticResource CaptionText}" />
+                                    <Label Text="{Binding Detail}" FontSize="11"
+                                           TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}"
                                            IsVisible="{Binding HasDetail}" />
                                 </VerticalStackLayout>
                                 <Label Grid.Column="1" Text="{Binding AmountDisplay}"
-                                       FontSize="14" FontAttributes="Bold"
-                                       VerticalOptions="Center" HorizontalTextAlignment="End" />
+                                       FontFamily="OpenSansSemibold" FontSize="14"
+                                       TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                                       VerticalOptions="Center" HorizontalTextAlignment="End">
+                                    <Label.Triggers>
+                                        <DataTrigger TargetType="Label" Binding="{Binding IsNegative}" Value="True">
+                                            <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                                <Label Grid.Column="2" Text="›"
+                                       FontSize="18"
+                                       TextColor="{AppThemeBinding Light={StaticResource Gray400}, Dark={StaticResource Gray400}}"
+                                       VerticalOptions="Center" />
                             </Grid>
                         </VerticalStackLayout>
                     </DataTemplate>
                 </BindableLayout.ItemTemplate>
             </VerticalStackLayout>
 
-            <Label Text="No transactions in this period"
-                   FontSize="13" TextColor="{StaticResource Gray500}"
+            <Label Text="No data"
+                   FontSize="13"
+                   TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}"
                    HorizontalTextAlignment="Center" Margin="0,10,0,0"
                    IsVisible="{Binding IsEmpty}" />
 
@@ -110,7 +135,8 @@
                     Command="{Binding LoadMoreCommand}"
                     IsVisible="{Binding HasMore}"
                     FontSize="12" Padding="6" CornerRadius="8"
-                    BackgroundColor="{StaticResource Gray200}" TextColor="{StaticResource Gray900}"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
+                    TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"
                     Margin="0,8,0,0" />
 
         </VerticalStackLayout>

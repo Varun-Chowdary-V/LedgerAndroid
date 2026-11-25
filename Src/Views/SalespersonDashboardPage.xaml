@@ -5,35 +5,31 @@
              x:Class="LedgerAndroid.Src.Views.SalespersonDashboardPage"
              Title="Salesperson Dashboard">
 
-    <ScrollView>
+    <ScrollView x:Name="PageScrollView">
         <VerticalStackLayout Padding="20" Spacing="20">
 
             <!-- Back to Admin button (visible ONLY when an admin opened this page via "View-as") -->
-            <Button Text="← Back to Admin Dashboard"
+            <Button Text="Back to Admin Overview"
                     Command="{Binding GoBackCommand}"
                     IsVisible="{Binding CanGoBack}"
-                    FontSize="14"
+                    FontSize="13"
                     Padding="12,8"
                     HorizontalOptions="Start"
-                    BackgroundColor="{StaticResource Gray200}"
-                    TextColor="{StaticResource Gray900}"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
+                    TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"
                     CornerRadius="8" />
 
-            <Grid ColumnDefinitions="*,Auto">
-                <Label Grid.Column="0"
-                       Text="{Binding SalespersonName, StringFormat='Welcome, {0}'}"
-                       FontSize="22"
-                       FontAttributes="Bold"
-                       TextColor="{StaticResource Primary}"
-                       VerticalOptions="Center" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
+                    <Label Text="{Binding SalespersonName}"
+                           Style="{StaticResource PageTitle}"
+                           FontSize="20" />
+                </VerticalStackLayout>
                 <Button Grid.Column="1"
-                        Text="➕ Add Entry"
+                        Text="Add Entry"
                         Command="{Binding OpenDataEntryCommand}"
-                        BackgroundColor="{StaticResource Primary}"
-                        TextColor="White"
-                        FontAttributes="Bold"
                         FontSize="13"
-                        Padding="12,6"
+                        Padding="14,8"
                         CornerRadius="8"
                         VerticalOptions="Center" />
             </Grid>
@@ -41,59 +37,156 @@
             <!-- Period filter -->
             <views:PeriodFilterView BindingContext="{Binding Period}" />
 
+            <!-- Smooth Top Loading Bar -->
+            <views:LoadingBarView IsLoading="{Binding IsBusy}"
+                                  LoadingText="Loading..." />
+
+            <!-- Initial Skeleton Loading Cards -->
+            <VerticalStackLayout x:Name="SkeletonSection"
+                                 IsVisible="{Binding IsInitialLoading}"
+                                 Spacing="14">
+                <Border Padding="16" StrokeShape="RoundRectangle 12" HeightRequest="96"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
+                    <VerticalStackLayout Spacing="10" VerticalOptions="Center">
+                        <Border WidthRequest="140" HeightRequest="12" StrokeThickness="0" HorizontalOptions="Start"
+                                StrokeShape="RoundRectangle 6"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}" />
+                        <Border WidthRequest="190" HeightRequest="22" StrokeThickness="0" HorizontalOptions="Start"
+                                StrokeShape="RoundRectangle 6"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}" />
+                    </VerticalStackLayout>
+                </Border>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="15">
+                    <Border Grid.Column="0" Padding="15" StrokeShape="RoundRectangle 12" HeightRequest="84"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
+                        <VerticalStackLayout Spacing="8" VerticalOptions="Center">
+                            <Border WidthRequest="65" HeightRequest="12" StrokeThickness="0" HorizontalOptions="Start"
+                                    StrokeShape="RoundRectangle 6"
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}" />
+                            <Border WidthRequest="95" HeightRequest="16" StrokeThickness="0" HorizontalOptions="Start"
+                                    StrokeShape="RoundRectangle 6"
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}" />
+                        </VerticalStackLayout>
+                    </Border>
+                    <Border Grid.Column="1" Padding="15" StrokeShape="RoundRectangle 12" HeightRequest="84"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
+                        <VerticalStackLayout Spacing="8" VerticalOptions="Center">
+                            <Border WidthRequest="80" HeightRequest="12" StrokeThickness="0" HorizontalOptions="Start"
+                                    StrokeShape="RoundRectangle 6"
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}" />
+                            <Border WidthRequest="95" HeightRequest="16" StrokeThickness="0" HorizontalOptions="Start"
+                                    StrokeShape="RoundRectangle 6"
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}" />
+                        </VerticalStackLayout>
+                    </Border>
+                </Grid>
+            </VerticalStackLayout>
+
+            <!-- Custom Range Empty / No Data Banner -->
+            <Frame IsVisible="{Binding IsCustomNoData}"
+                   Padding="20"
+                   CornerRadius="10"
+                   BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
+                <VerticalStackLayout Spacing="6" HorizontalOptions="Center">
+                    <Label Text="{Binding CustomEmptyTitle}"
+                           Style="{StaticResource SectionTitle}"
+                           HorizontalTextAlignment="Center" />
+                    <Label Text="{Binding CustomEmptySubtitle}"
+                           Style="{StaticResource CaptionText}"
+                           HorizontalTextAlignment="Center" />
+                </VerticalStackLayout>
+            </Frame>
+
             <!-- Summary Cards Grid (All Transaction Cards) -->
-            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="15" RowSpacing="15">
+            <Grid x:Name="SummaryCardsGrid"
+                  IsVisible="{Binding ShowSummaryContent}"
+                  ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="15" RowSpacing="15">
 
-                <!-- Your Sales Card -->
-                <Frame Grid.Row="0" Grid.Column="0" Padding="15" CornerRadius="8" BackgroundColor="{StaticResource SecondaryContainer}">
-                    <VerticalStackLayout Spacing="5">
-                        <Label Text="Your Sales" FontSize="14" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
-                        <Label Text="{Binding SalesCount, StringFormat='Bills: {0}'}" FontSize="16" />
-                        <Label Text="{Binding SalesAmountDisplay}" FontSize="16" FontAttributes="Bold" />
+                <!-- Net Sales Card (Full-width hero KPI; click filters & scrolls to Sales) -->
+                <Frame Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="2" Padding="15" CornerRadius="10"
+                       BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
+                    <Frame.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding FilterTransactionsCommand}" CommandParameter="Sales" />
+                    </Frame.GestureRecognizers>
+                    <VerticalStackLayout Spacing="4">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <Label Grid.Column="0" Text="Net Sales" Style="{StaticResource CardTitle}" />
+                            <Label Grid.Column="1" Text="View ›" Style="{StaticResource CaptionText}" />
+                        </Grid>
+                        <Label Text="{Binding SalesAmountDisplay}" Style="{StaticResource MetricValue}" FontSize="22" />
+                        <Label Text="{Binding SalesCountDisplay}" Style="{StaticResource CaptionText}" />
                     </VerticalStackLayout>
                 </Frame>
 
-                <!-- Sales History Card -->
-                <Frame Grid.Row="0" Grid.Column="1" Padding="15" CornerRadius="8" BackgroundColor="{StaticResource SecondaryContainer}">
+                <!-- Sales History Card (Commented out - currently not in use)
+                <Frame Grid.Row="0" Grid.Column="1" Padding="15" CornerRadius="10"
+                       BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
                     <VerticalStackLayout Spacing="5">
-                        <Label Text="Sales History" FontSize="14" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
-                        <Label Text="{Binding HistoryCount, StringFormat='Bills: {0}'}" FontSize="16" />
-                        <Label Text="{Binding HistoryAmountDisplay}" FontSize="16" FontAttributes="Bold" />
+                        <Label Text="Sales History" Style="{StaticResource CardTitle}" />
+                        <Label Text="{Binding HistoryCount, StringFormat='{0:N0} bills'}" Style="{StaticResource MetricValue}" />
+                        <Label Text="{Binding HistoryAmountDisplay}" Style="{StaticResource CaptionText}" />
+                    </VerticalStackLayout>
+                </Frame>
+                -->
+
+                <!-- Returns Card (Negative Sales; click filters & scrolls to Returns) -->
+                <Frame Grid.Row="1" Grid.Column="0" Padding="15" CornerRadius="10"
+                       BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
+                    <Frame.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding FilterTransactionsCommand}" CommandParameter="Returns" />
+                    </Frame.GestureRecognizers>
+                    <VerticalStackLayout Spacing="4">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <Label Grid.Column="0" Text="Returns" Style="{StaticResource CardTitle}" />
+                            <Label Grid.Column="1" Text="›" Style="{StaticResource CaptionText}" />
+                        </Grid>
+                        <Label Text="{Binding ReturnsAmountDisplay}" Style="{StaticResource MetricValue}" FontSize="16"
+                               TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}" />
+                        <Label Text="{Binding ReturnsCountDisplay}" Style="{StaticResource CaptionText}" />
                     </VerticalStackLayout>
                 </Frame>
 
-                <!-- Returns Card -->
-                <Frame Grid.Row="1" Grid.Column="0" Padding="15" CornerRadius="8" BackgroundColor="{StaticResource SecondaryContainer}">
-                    <VerticalStackLayout Spacing="5">
-                        <Label Text="Your Returns" FontSize="14" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
-                        <Label Text="{Binding ReturnsCount, StringFormat='Count: {0}'}" FontSize="16" />
-                        <Label Text="{Binding ReturnsAmountDisplay}" FontSize="16" FontAttributes="Bold" />
+                <!-- Amendments Card (Click filters & scrolls to Amendments) -->
+                <Frame Grid.Row="1" Grid.Column="1" Padding="15" CornerRadius="10"
+                       BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
+                    <Frame.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding FilterTransactionsCommand}" CommandParameter="Amendments" />
+                    </Frame.GestureRecognizers>
+                    <VerticalStackLayout Spacing="4">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <Label Grid.Column="0" Text="Amendments" Style="{StaticResource CardTitle}" />
+                            <Label Grid.Column="1" Text="›" Style="{StaticResource CaptionText}" />
+                        </Grid>
+                        <Label Text="{Binding AmendmentsAmountDisplay}" Style="{StaticResource MetricValue}" FontSize="16" />
+                        <Label Text="{Binding AmendmentsCountDisplay}" Style="{StaticResource CaptionText}" />
                     </VerticalStackLayout>
                 </Frame>
 
-                <!-- Amendments Card -->
-                <Frame Grid.Row="1" Grid.Column="1" Padding="15" CornerRadius="8" BackgroundColor="{StaticResource SecondaryContainer}">
-                    <VerticalStackLayout Spacing="5">
-                        <Label Text="Your Amendments" FontSize="14" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
-                        <Label Text="{Binding AmendmentsCount, StringFormat='Count: {0}'}" FontSize="16" />
-                        <Label Text="{Binding AmendmentsAmountDisplay}" FontSize="16" FontAttributes="Bold" />
-                    </VerticalStackLayout>
-                </Frame>
-
-                <!-- Payment Status Card -->
-                <Frame Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Padding="15" CornerRadius="8" BackgroundColor="{StaticResource SecondaryContainer}">
+                <!-- Payment Status Card (Paid / Not Received click filters & scrolls to Paid / Not Recorded) -->
+                <Frame Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Padding="15" CornerRadius="10"
+                       BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
                     <VerticalStackLayout Spacing="8">
-                        <Label Text="Bill Payment Status" FontSize="14" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                        <Label Text="Bill Payment Status" Style="{StaticResource CardTitle}" />
                         <Grid ColumnDefinitions="*,*" ColumnSpacing="15">
                             <VerticalStackLayout Grid.Column="0" Spacing="2">
-                                <Label Text="Paid" FontSize="13" TextColor="Green" FontAttributes="Bold" />
-                                <Label Text="{Binding PaidBillsCount, StringFormat='Count: {0}'}" FontSize="15" FontAttributes="Bold" />
-                                <Label Text="{Binding PaidBillsDisplay}" FontSize="13" TextColor="Green" />
+                                <VerticalStackLayout.GestureRecognizers>
+                                    <TapGestureRecognizer Command="{Binding FilterTransactionsCommand}" CommandParameter="Paid" />
+                                </VerticalStackLayout.GestureRecognizers>
+                                <Label Text="Paid ›" FontSize="13" FontFamily="OpenSansSemibold"
+                                       TextColor="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}" />
+                                <Label Text="{Binding PaidBillsDisplay}" Style="{StaticResource MetricValue}" FontSize="16"
+                                       TextColor="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}" />
+                                <Label Text="{Binding PaidBillsCountDisplay}" Style="{StaticResource CaptionText}" />
                             </VerticalStackLayout>
                             <VerticalStackLayout Grid.Column="1" Spacing="2">
-                                <Label Text="Not Received" FontSize="13" TextColor="Orange" FontAttributes="Bold" />
-                                <Label Text="{Binding UnpaidBillsCount, StringFormat='Count: {0}'}" FontSize="15" FontAttributes="Bold" />
-                                <Label Text="{Binding NotReceivedBillsDisplay}" FontSize="13" TextColor="Orange" />
+                                <VerticalStackLayout.GestureRecognizers>
+                                    <TapGestureRecognizer Command="{Binding FilterTransactionsCommand}" CommandParameter="NotRecorded" />
+                                </VerticalStackLayout.GestureRecognizers>
+                                <Label Text="Not Received ›" FontSize="13" FontFamily="OpenSansSemibold"
+                                       TextColor="{AppThemeBinding Light={StaticResource PendingText}, Dark={StaticResource PendingTextDark}}" />
+                                <Label Text="{Binding NotReceivedBillsDisplay}" Style="{StaticResource MetricValue}" FontSize="16"
+                                       TextColor="{AppThemeBinding Light={StaticResource PendingText}, Dark={StaticResource PendingTextDark}}" />
+                                <Label Text="{Binding UnpaidBillsCountDisplay}" Style="{StaticResource CaptionText}" />
                             </VerticalStackLayout>
                         </Grid>
                     </VerticalStackLayout>
@@ -101,17 +194,12 @@
 
             </Grid>
 
-            <ActivityIndicator IsRunning="{Binding IsBusy}"
-                               IsVisible="{Binding IsBusy}"
-                               Color="{StaticResource Primary}"
-                               HorizontalOptions="Center" />
-
             <Label Text="{Binding ErrorMessage}"
-                   TextColor="Red"
+                   TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
                    IsVisible="{Binding ErrorMessage, Converter={StaticResource StringIsNotNullOrEmptyConverter}}" />
 
             <!-- Transactions (Sales / Paid / Not Recorded / Returns / Amendments) -->
-            <views:TransactionsView BindingContext="{Binding Transactions}" />
+            <views:TransactionsView x:Name="TransactionsSection" BindingContext="{Binding Transactions}" />
 
         </VerticalStackLayout>
     </ScrollView>
