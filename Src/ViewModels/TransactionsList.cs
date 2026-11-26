@@ -38,7 +38,7 @@ public sealed record TransactionRow(
 /// </summary>
 public sealed class TransactionsList : INotifyPropertyChanged
 {
-    private const int PageSize = 25;
+    private const int PageSize = 10;
 
     private readonly ISalesService _salesService;
     private readonly Func<(DateTime? From, DateTime? To)> _range;
@@ -47,11 +47,14 @@ public sealed class TransactionsList : INotifyPropertyChanged
 
     private TransactionType _type = TransactionType.Sales;
     private int _page = 1;
+    private int _totalCount;
     private int _version;                       // guards against out-of-order async results
     private bool _isLoading;
     private bool _hasMore;
     private string _summary = string.Empty;
     private string? _error;
+    private string _searchText = string.Empty;
+    private CancellationTokenSource? _searchDebounceCts;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -64,6 +67,7 @@ public sealed class TransactionsList : INotifyPropertyChanged
     public ICommand SelectAmendmentsCommand { get; }
     public ICommand LoadMoreCommand { get; }
     public ICommand OpenDetailCommand { get; }
+    public ICommand ClearSearchCommand { get; }
 
     /// <param name="salespersonIdProvider">SalespersonId to restrict to, or null for everyone (admin).</param>
     /// <param name="isUnappliedCustomProvider">Optional check returning true when Custom mode is active but Apply has not yet been pressed.</param>
@@ -85,6 +89,7 @@ public sealed class TransactionsList : INotifyPropertyChanged
         SelectAmendmentsCommand = new Command(async () => await SelectTypeAsync(TransactionType.Amendments));
         LoadMoreCommand = new Command(async () => await LoadMoreAsync());
         OpenDetailCommand = new Command<TransactionRow>(async row => await OpenDetailAsync(row));
+        ClearSearchCommand = new Command(() => SearchText = string.Empty);
     }
 
     public bool IsSalesSelected => _type == TransactionType.Sales;
@@ -96,13 +101,35 @@ public sealed class TransactionsList : INotifyPropertyChanged
     public bool IsLoading
     {
         get => _isLoading;
-        private set { _isLoading = value; OnPropertyChanged(); OnPropertyChanged(nameof(IsEmpty)); }
+        private set
+        {
+            _isLoading = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsLoadingInitialPage));
+            OnPropertyChanged(nameof(IsLoadingMore));
+            OnPropertyChanged(nameof(IsEmpty));
+        }
     }
+
+    public bool IsLoadingInitialPage => _isLoading && _page == 1;
+    public bool IsLoadingMore => _isLoading && _page > 1;
 
     public bool HasMore
     {
         get => _hasMore;
         private set { _hasMore = value; OnPropertyChanged(); }
+    }
+
+    public string LoadMoreText
+    {
+        get
+        {
+            var remaining = _totalCount - Items.Count;
+            if (remaining <= 0)
+                return "Load More";
+
+            return $"Load Next {Math.Min(PageSize, remaining)} ({Items.Count:N0} of {_totalCount:N0})";
+        }
     }
 
     public string Summary
@@ -117,9 +144,53 @@ public sealed class TransactionsList : INotifyPropertyChanged
         private set { _error = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasError)); }
     }
 
+    public string SearchText
+    {
+        get => _searchText;
+        set
+        {
+            var next = value ?? string.Empty;
+            if (_searchText == next)
+                return;
+
+            _searchText = next;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasSearchText));
+            OnPropertyChanged(nameof(ShowSearchHint));
+            OnPropertyChanged(nameof(EmptyText));
+            ScheduleSearchReload();
+        }
+    }
+
+    public bool HasSearchText => !string.IsNullOrWhiteSpace(_searchText);
+    public bool ShowSearchHint => !HasSearchText && _isUnappliedCustomProvider?.Invoke() != true;
+    public string SearchHintText => "Showing 10 records per page by default. Search above by bill no, party, ID, or salesperson to filter all transactions.";
+    public string EmptyText => HasSearchText ? "No matching transactions found." : "No data";
+
     public bool HasError => !string.IsNullOrEmpty(_error);
 
     public bool IsEmpty => !_isLoading && Items.Count == 0 && !HasError;
+
+    private async void ScheduleSearchReload()
+    {
+        _searchDebounceCts?.Cancel();
+        _searchDebounceCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _searchDebounceCts = cts;
+
+        try
+        {
+            if (HasSearchText)
+                await Task.Delay(250, cts.Token);
+
+            if (!cts.IsCancellationRequested)
+                await ReloadAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by newer keystroke
+        }
+    }
 
     public async Task SelectTypeAsync(TransactionType type)
     {
@@ -140,8 +211,11 @@ public sealed class TransactionsList : INotifyPropertyChanged
     {
         _version++;
         _page = 1;
+        _totalCount = 0;
         Items.Clear();
         HasMore = false;
+        OnPropertyChanged(nameof(LoadMoreText));
+        OnPropertyChanged(nameof(ShowSearchHint));
 
         if (_isUnappliedCustomProvider?.Invoke() == true)
         {
@@ -189,6 +263,7 @@ public sealed class TransactionsList : INotifyPropertyChanged
         {
             var (from, to) = _range();
             var spId = _salespersonId();
+            var searchText = string.IsNullOrWhiteSpace(_searchText) ? null : _searchText.Trim();
             bool showSalesperson = string.IsNullOrWhiteSpace(spId);
 
             List<TransactionRow> rows;
@@ -203,13 +278,18 @@ public sealed class TransactionsList : INotifyPropertyChanged
                     var filter = new SalesFilter
                     {
                         SalespersonId = spId, DateFrom = from, DateTo = to,
+                        SearchText = searchText,
                         Page = _page, PageSize = PageSize
                     };
-                    var result = await _salesService.GetSalesAsync(filter);
-                    rows = result.Items.Select(s => ToRow(s, showSalesperson)).ToList();
+                    var result = await _salesService.GetSalesAndReturnsAsync(filter);
+                    rows = result.Items
+                        .Select(item => item.SaleItem != null
+                            ? ToRow(item.SaleItem, showSalesperson)
+                            : ToRow(item.ReturnItem!, showSalesperson))
+                        .ToList();
                     total = result.TotalCount;
                     hasNext = result.HasNextPage;
-                    if (_page == 1) sum = (await _salesService.GetSalesTotalsAsync(filter)).NetSalesSum;
+                    if (_page == 1) sum = (await _salesService.GetSalesAndReturnsTotalsAsync(filter)).NetSalesSum;
                     break;
                 }
                 case TransactionType.Paid:
@@ -217,6 +297,7 @@ public sealed class TransactionsList : INotifyPropertyChanged
                     var filter = new SalesFilter
                     {
                         SalespersonId = spId, DateFrom = from, DateTo = to,
+                        SearchText = searchText,
                         PaymentStatus = PaymentStatus.Paid,
                         Page = _page, PageSize = PageSize
                     };
@@ -232,6 +313,7 @@ public sealed class TransactionsList : INotifyPropertyChanged
                     var filter = new SalesFilter
                     {
                         SalespersonId = spId, DateFrom = from, DateTo = to,
+                        SearchText = searchText,
                         PaymentStatus = PaymentStatus.NotRecorded,
                         Page = _page, PageSize = PageSize
                     };
@@ -247,6 +329,7 @@ public sealed class TransactionsList : INotifyPropertyChanged
                     var filter = new ReturnFilter
                     {
                         SalespersonId = spId, DateFrom = from, DateTo = to,
+                        SearchText = searchText,
                         Page = _page, PageSize = PageSize
                     };
                     var result = await _salesService.GetReturnsAsync(filter);
@@ -261,6 +344,7 @@ public sealed class TransactionsList : INotifyPropertyChanged
                     var filter = new AmendmentFilter
                     {
                         SalespersonId = spId,
+                        SearchText = searchText,
                         DateFrom = from,
                         DateTo = to,
                         Page = _page,
@@ -280,12 +364,17 @@ public sealed class TransactionsList : INotifyPropertyChanged
             foreach (var row in rows)
                 Items.Add(row);
 
+            _totalCount = total;
             HasMore = hasNext;
+            OnPropertyChanged(nameof(LoadMoreText));
+        OnPropertyChanged(nameof(ShowSearchHint));
             if (sum.HasValue)
             {
                 Summary = total == 0
                     ? "No data"
-                    : $"{total:N0} record{(total == 1 ? "" : "s")} · Total {CurrencyFormatter.Format(sum.Value)}";
+                    : _type == TransactionType.Sales
+                        ? $"{total:N0} record{(total == 1 ? "" : "s")} (Sales + Returns) · Net {CurrencyFormatter.Format(sum.Value)}"
+                        : $"{total:N0} record{(total == 1 ? "" : "s")} · Total {CurrencyFormatter.Format(sum.Value)}";
             }
         }
         catch (Exception ex)
@@ -316,7 +405,7 @@ public sealed class TransactionsList : INotifyPropertyChanged
 
     private static TransactionRow ToRow(Sale s, bool showSalesperson)
     {
-        var detail = $"{s.DeliveryStatus.ToDisplayString()} · {s.PaymentStatus.ToDisplayString()}";
+        var detail = $"{s.DeliveryStatus.ToDisplayString()} · {s.PaymentStatusSummary}";
         if (showSalesperson && !string.IsNullOrWhiteSpace(s.SalespersonId))
             detail += $" · ID: {s.SalespersonId}";
 
@@ -331,9 +420,9 @@ public sealed class TransactionsList : INotifyPropertyChanged
 
     private static TransactionRow ToRow(Return r, bool showSalesperson)
     {
-        var detail = r.Reason;
+        var detail = string.IsNullOrWhiteSpace(r.Reason) ? "Return" : $"Return · {r.Reason}";
         if (showSalesperson && !string.IsNullOrWhiteSpace(r.SalespersonId))
-            detail = string.IsNullOrWhiteSpace(detail) ? $"ID: {r.SalespersonId}" : $"{detail} · ID: {r.SalespersonId}";
+            detail = $"{detail} · ID: {r.SalespersonId}";
 
         var negativeAmount = -Math.Abs(r.NetSales);
         return new TransactionRow(

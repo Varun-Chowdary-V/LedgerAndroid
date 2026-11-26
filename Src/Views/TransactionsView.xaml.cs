@@ -27,15 +27,15 @@ public partial class TransactionsView : ContentView
         if (sender is not TransactionsList vm)
             return;
 
-        if (e.PropertyName == nameof(TransactionsList.IsLoading))
+        if (e.PropertyName == nameof(TransactionsList.IsLoadingInitialPage) || e.PropertyName == nameof(TransactionsList.IsLoading))
         {
             Dispatcher.Dispatch(async () =>
             {
-                if (vm.IsLoading)
+                if (vm.IsLoadingInitialPage)
                 {
                     await RowsStack.FadeToAsync(0.45, 120, Easing.CubicOut);
                 }
-                else
+                else if (!vm.IsLoading)
                 {
                     RowsStack.TranslationY = 6;
                     await Task.WhenAll(

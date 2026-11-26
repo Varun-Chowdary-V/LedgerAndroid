@@ -1,3 +1,5 @@
+using LedgerAndroid.Src.Utility;
+
 namespace LedgerAndroid.Src.Models;
 
 public class Sale
@@ -25,12 +27,28 @@ public class Sale
 
     // Computed properties
     public bool IsDuplicateBillRef { get; set; } = false;
+
+    public bool HasGrnRecorded =>
+        !string.IsNullOrWhiteSpace(GrnNumber) ||
+        (GrnDate.HasValue && GrnAmount.HasValue && GrnAmount.Value > 0);
+
+    public bool HasDirectPaymentRecorded =>
+        PaymentDate.HasValue && PaymentAmount.HasValue && PaymentAmount.Value > 0;
+
+    /// <summary>
+    /// GRN status IS payment status: Paid once GRN is received (or direct Payment Date + Amount recorded for non-GRN bills).
+    /// </summary>
     public PaymentStatus PaymentStatus =>
-        PaymentDate.HasValue && PaymentAmount.HasValue && PaymentAmount.Value > 0
+        HasGrnRecorded || HasDirectPaymentRecorded
             ? PaymentStatus.Paid
             : PaymentStatus.NotRecorded;
 
+    public string PaymentStatusSummary =>
+        HasGrnRecorded
+            ? (!string.IsNullOrWhiteSpace(GrnNumber) ? $"Paid (GRN {GrnNumber})" : "Paid (GRN)")
+            : (HasDirectPaymentRecorded ? "Paid (Direct)" : "Pending");
+
     public bool IsUnmatched => string.IsNullOrWhiteSpace(SalespersonId);
 
-    public string LookupDisplay => $"{BillRefNo} - {PartyName} ({NetSales:C0}) [{PaymentStatus}]";
+    public string LookupDisplay => $"{BillRefNo} - {PartyName} ({CurrencyFormatter.Format(NetSales)}) [{PaymentStatusSummary}]";
 }

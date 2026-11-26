@@ -6,48 +6,68 @@ using System.Windows.Input;
 
 namespace LedgerAndroid.Src.ViewModels;
 
+/// <summary>
+/// Admin Main Dashboard (Priority 1): Overall GRN &amp; PO Received KPIs at top,
+/// quick navigation to Priority-2 Analytics and Party PO/GRN Rules, and
+/// Other Party GRN / PO Pending collection section at the bottom.
+/// </summary>
 public class AdminDashboardViewModel : BaseViewModel
 {
     private readonly ISalesService _salesService;
     private readonly IAliasService _aliasService;
+    private readonly ICloudHubService _cloudHub;
+    private readonly IAuthService _authService;
+    private readonly ISessionService _sessionService;
+    private readonly IReportExportService _reportExport;
+
     private Salesperson? _selectedSalesperson;
     private DateTime? _lastUpdated;
-    private int _totalSalesCount;
-    // private int _totalHistoryCount; // Sales History option disabled - currently unused
-    private int _totalReturnsCount;
-    private decimal _totalReturnsAmount;
-    private int _totalAmendmentsCount;
-    private decimal _totalAmendmentsAmount;
-    private decimal _totalSalesAmount;
-    private int _paidBillsCount;
-    private decimal _paidBillsAmount;
-    private int _notReceivedBillsCount;
-    private decimal _notReceivedBillsAmount;
+    private string _activeWorkbookName = string.Empty;
+    private string? _actingAdminUsername;
     private bool _isCustomNoData;
     private bool _isInitialLoading = true;
     private string _customEmptyTitle = "No data";
     private string _customEmptySubtitle = "No matching records in the selected custom range.";
-    private double _salespersonCardWidth = 265;
+    private string? _exportMessage;
+    private string? _exportedFilePath;
 
-    public event Action? ScrollToTransactionsRequested;
-    public event Action? SalespersonCardsReloaded;
+    private int _requiredBillsCount;
+    private decimal _requiredBillsAmount;
+    private int _bothCollectedCount;
+    private decimal _bothCollectedAmount;
+    private int _grnReceivedCount;
+    private decimal _grnReceivedAmount;
+    private int _poReceivedCount;
+    private decimal _poReceivedAmount;
+    private int _pendingDeliveredCount;
+    private decimal _pendingDeliveredAmount;
+    private int _awaitingDeliveryCount;
+    private decimal _awaitingDeliveryAmount;
+    private int _oldPendingCount;
+    private decimal _oldPendingAmount;
+
+    public event Action? ScrollToPendingRequested;
+    public event Action? ScrollToOldPendingRequested;
 
     public ObservableCollection<Salesperson> Salespeople { get; } = new();
-
-    /// <summary>Summary cards grouped by individual Salesperson ID.</summary>
-    public ObservableCollection<SalespersonSummaryCard> SalespersonCards { get; } = new();
-
-    /// <summary>All time / Monthly / Financial year / Custom filter (bound to PeriodFilterView).</summary>
     public PeriodSelector Period { get; } = new();
-
-    /// <summary>Transactions list at the bottom of the page (Sales / Paid / Not Recorded / Returns / Amendments).</summary>
-    public TransactionsList Transactions { get; }
+    public DocumentTrackingList Documents { get; }
+    public DocumentTrackingList OldDocuments { get; }
 
     public Salesperson? SelectedSalesperson
     {
         get => _selectedSalesperson;
-        set => SetProperty(ref _selectedSalesperson, value);
+        set
+        {
+            if (SetProperty(ref _selectedSalesperson, value))
+            {
+                OnPropertyChanged(nameof(HasSalespersonFilter));
+                _ = LoadDataAsync();
+            }
+        }
     }
+
+    public bool HasSalespersonFilter => _selectedSalesperson != null;
 
     public DateTime? LastUpdated
     {
@@ -55,179 +75,31 @@ public class AdminDashboardViewModel : BaseViewModel
         set => SetProperty(ref _lastUpdated, value);
     }
 
-    public int TotalSalesCount
-    {
-        get => _totalSalesCount;
-        set
-        {
-            SetProperty(ref _totalSalesCount, value);
-            OnPropertyChanged(nameof(TotalSalesDisplay));
-            OnPropertyChanged(nameof(TotalSalesCountDisplay));
-        }
-    }
+    public string RefreshButtonText => IsBusy ? "Refreshing..." : "Refresh";
 
-    // Sales History option disabled - currently unused
-    // public int TotalHistoryCount
-    // {
-    //     get => _totalHistoryCount;
-    //     set => SetProperty(ref _totalHistoryCount, value);
-    // }
+    public string WorkbookSourceCaption => string.IsNullOrWhiteSpace(_activeWorkbookName)
+        ? (_cloudHub.IsConfigured ? "Source: Google Drive Hub" : "Source: Bundled register (Oct-2026)")
+        : (_cloudHub.IsConfigured ? $"Google Drive: {_activeWorkbookName}" : $"Uploaded: {_activeWorkbookName}");
 
-    public int TotalReturnsCount
-    {
-        get => _totalReturnsCount;
-        set
-        {
-            SetProperty(ref _totalReturnsCount, value);
-            OnPropertyChanged(nameof(TotalReturnsDisplay));
-            OnPropertyChanged(nameof(TotalReturnsCountDisplay));
-            OnPropertyChanged(nameof(TotalSalesDisplay));
-            OnPropertyChanged(nameof(TotalSalesCountDisplay));
-        }
-    }
+    public string BothCollectedDisplay => Period.IsCustomMode && _requiredBillsCount == 0 ? "No data" : CurrencyFormatter.Format(_bothCollectedAmount);
+    public string BothCollectedCountDisplay => Period.IsCustomMode && _requiredBillsCount == 0
+        ? "No matching bills"
+        : $"{_bothCollectedCount:N0} of {_requiredBillsCount:N0} required bills complete";
 
-    public decimal TotalReturnsAmount
-    {
-        get => _totalReturnsAmount;
-        set
-        {
-            SetProperty(ref _totalReturnsAmount, value);
-            OnPropertyChanged(nameof(NetSalesAmount));
-            OnPropertyChanged(nameof(TotalSalesDisplay));
-            OnPropertyChanged(nameof(TotalSalesCountDisplay));
-            OnPropertyChanged(nameof(TotalReturnsDisplay));
-        }
-    }
+    public string GrnReceivedDisplay => Period.IsCustomMode && _grnReceivedCount == 0 ? "No data" : CurrencyFormatter.Format(_grnReceivedAmount);
+    public string GrnReceivedCountDisplay => $"{_grnReceivedCount:N0} bills received";
 
-    public int TotalAmendmentsCount
-    {
-        get => _totalAmendmentsCount;
-        set
-        {
-            SetProperty(ref _totalAmendmentsCount, value);
-            OnPropertyChanged(nameof(TotalAmendmentsDisplay));
-            OnPropertyChanged(nameof(TotalAmendmentsCountDisplay));
-        }
-    }
+    public string PoReceivedDisplay => Period.IsCustomMode && _poReceivedCount == 0 ? "No data" : CurrencyFormatter.Format(_poReceivedAmount);
+    public string PoReceivedCountDisplay => $"{_poReceivedCount:N0} POs received";
 
-    public decimal TotalAmendmentsAmount
-    {
-        get => _totalAmendmentsAmount;
-        set
-        {
-            SetProperty(ref _totalAmendmentsAmount, value);
-            OnPropertyChanged(nameof(TotalAmendmentsDisplay));
-        }
-    }
+    public string PendingDeliveredDisplay => Period.IsCustomMode && _pendingDeliveredCount == 0 ? "₹0" : CurrencyFormatter.Format(_pendingDeliveredAmount);
+    public string PendingDeliveredCountDisplay => $"{_pendingDeliveredCount:N0} delivered bills pending";
 
-    public decimal TotalSalesAmount
-    {
-        get => _totalSalesAmount;
-        set
-        {
-            SetProperty(ref _totalSalesAmount, value);
-            OnPropertyChanged(nameof(NetSalesAmount));
-            OnPropertyChanged(nameof(TotalSalesDisplay));
-            OnPropertyChanged(nameof(TotalSalesCountDisplay));
-        }
-    }
+    public string AwaitingDeliveryDisplay => Period.IsCustomMode && _awaitingDeliveryCount == 0 ? "₹0" : CurrencyFormatter.Format(_awaitingDeliveryAmount);
+    public string AwaitingDeliveryCountDisplay => $"{_awaitingDeliveryCount:N0} awaiting delivery";
 
-    /// <summary>Net Sales after deducting Returns (Returns are negative).</summary>
-    public decimal NetSalesAmount => TotalSalesAmount + TotalReturnsAmount;
-
-    public string TotalSalesDisplay =>
-        Period.IsCustomMode && TotalSalesCount == 0 && TotalReturnsCount == 0
-            ? "No data"
-            : CurrencyFormatter.Format(NetSalesAmount);
-
-    public string TotalSalesCountDisplay =>
-        Period.IsCustomMode && TotalSalesCount == 0 && TotalReturnsCount == 0
-            ? "No sales in selected range"
-            : TotalReturnsAmount < 0
-                ? $"Gross {CurrencyFormatter.Format(TotalSalesAmount)} · Returns {CurrencyFormatter.Format(TotalReturnsAmount)} · {TotalSalesCount:N0} bills"
-                : $"Gross {CurrencyFormatter.Format(TotalSalesAmount)} · {TotalSalesCount:N0} bills recorded";
-
-    public string TotalReturnsDisplay =>
-        Period.IsCustomMode && TotalReturnsCount == 0
-            ? "No data"
-            : CurrencyFormatter.Format(TotalReturnsAmount);
-
-    public string TotalReturnsCountDisplay =>
-        Period.IsCustomMode && TotalReturnsCount == 0
-            ? "No returns"
-            : $"{TotalReturnsCount:N0} return bills";
-
-    public string TotalAmendmentsDisplay =>
-        Period.IsCustomMode && TotalAmendmentsCount == 0
-            ? "No data"
-            : CurrencyFormatter.Format(TotalAmendmentsAmount);
-
-    public string TotalAmendmentsCountDisplay =>
-        Period.IsCustomMode && TotalAmendmentsCount == 0
-            ? "No amendments"
-            : $"{TotalAmendmentsCount:N0} entries";
-
-    public int PaidBillsCount
-    {
-        get => _paidBillsCount;
-        set
-        {
-            SetProperty(ref _paidBillsCount, value);
-            OnPropertyChanged(nameof(PaidBillsDisplay));
-            OnPropertyChanged(nameof(PaidBillsCountDisplay));
-        }
-    }
-
-    public decimal PaidBillsAmount
-    {
-        get => _paidBillsAmount;
-        set
-        {
-            SetProperty(ref _paidBillsAmount, value);
-            OnPropertyChanged(nameof(PaidBillsDisplay));
-        }
-    }
-
-    public string PaidBillsDisplay =>
-        Period.IsCustomMode && PaidBillsCount == 0
-            ? "No data"
-            : CurrencyFormatter.Format(PaidBillsAmount);
-
-    public string PaidBillsCountDisplay =>
-        Period.IsCustomMode && PaidBillsCount == 0
-            ? "No paid bills"
-            : $"{PaidBillsCount:N0} bills";
-
-    public int NotReceivedBillsCount
-    {
-        get => _notReceivedBillsCount;
-        set
-        {
-            SetProperty(ref _notReceivedBillsCount, value);
-            OnPropertyChanged(nameof(NotReceivedBillsDisplay));
-            OnPropertyChanged(nameof(NotReceivedBillsCountDisplay));
-        }
-    }
-
-    public decimal NotReceivedBillsAmount
-    {
-        get => _notReceivedBillsAmount;
-        set
-        {
-            SetProperty(ref _notReceivedBillsAmount, value);
-            OnPropertyChanged(nameof(NotReceivedBillsDisplay));
-        }
-    }
-
-    public string NotReceivedBillsDisplay =>
-        Period.IsCustomMode && NotReceivedBillsCount == 0
-            ? "No data"
-            : CurrencyFormatter.Format(NotReceivedBillsAmount);
-
-    public string NotReceivedBillsCountDisplay =>
-        Period.IsCustomMode && NotReceivedBillsCount == 0
-            ? "No pending bills"
-            : $"{NotReceivedBillsCount:N0} bills";
+    public string OldPendingDisplay => Period.IsCustomMode && _oldPendingCount == 0 ? "₹0" : CurrencyFormatter.Format(_oldPendingAmount);
+    public string OldPendingCountDisplay => $"{_oldPendingCount:N0} bills older than 1 month still pending";
 
     public bool IsCustomNoData
     {
@@ -251,53 +123,115 @@ public class AdminDashboardViewModel : BaseViewModel
     }
 
     public bool HasSummaryData => !IsCustomNoData;
-
     public bool ShowSummaryContent => HasSummaryData && !IsInitialLoading;
+    public string CustomEmptyTitle { get => _customEmptyTitle; private set => SetProperty(ref _customEmptyTitle, value); }
+    public string CustomEmptySubtitle { get => _customEmptySubtitle; private set => SetProperty(ref _customEmptySubtitle, value); }
 
-    public string CustomEmptyTitle
+    public string? ExportMessage
     {
-        get => _customEmptyTitle;
-        private set => SetProperty(ref _customEmptyTitle, value);
+        get => _exportMessage;
+        private set
+        {
+            if (SetProperty(ref _exportMessage, value))
+                OnPropertyChanged(nameof(HasExportMessage));
+        }
     }
 
-    public string CustomEmptySubtitle
+    public bool HasExportMessage => !string.IsNullOrWhiteSpace(ExportMessage);
+
+    public string? ExportedFilePath
     {
-        get => _customEmptySubtitle;
-        private set => SetProperty(ref _customEmptySubtitle, value);
+        get => _exportedFilePath;
+        private set
+        {
+            if (SetProperty(ref _exportedFilePath, value))
+                OnPropertyChanged(nameof(HasExportedFile));
+        }
     }
 
-    public double SalespersonCardWidth
+    public bool HasExportedFile => !string.IsNullOrWhiteSpace(ExportedFilePath) && File.Exists(ExportedFilePath);
+
+    public override bool IsBusy
     {
-        get => _salespersonCardWidth;
-        set => SetProperty(ref _salespersonCardWidth, value);
+        get => base.IsBusy;
+        set
+        {
+            if (base.IsBusy != value)
+            {
+                base.IsBusy = value;
+                OnPropertyChanged(nameof(RefreshButtonText));
+            }
+        }
     }
 
-    public ICommand LoadDataCommand { get; }
     public ICommand ManualRefreshCommand { get; }
-    public ICommand ViewAsSalespersonCommand { get; }
-    public ICommand OpenSalespersonCardCommand { get; }
-    public ICommand OpenDataEntryCommand { get; }
-    public ICommand FilterTransactionsCommand { get; }
+    public ICommand OpenAnalyticsCommand { get; }
+    public ICommand OpenPartyRulesCommand { get; }
+    public ICommand OpenUploadExcelCommand { get; }
+    public ICommand ExportPendingReportCommand { get; }
+    public ICommand OpenExportedReportCommand { get; }
+    public ICommand DismissExportMessageCommand { get; }
+    public ICommand FilterPendingSectionCommand { get; }
+    public ICommand ScrollToOldPendingCommand { get; }
+    public ICommand ClearSalespersonFilterCommand { get; }
 
-    public AdminDashboardViewModel(ISalesService salesService, IAliasService aliasService)
+    public AdminDashboardViewModel(
+        ISalesService salesService,
+        IAliasService aliasService,
+        ICloudHubService cloudHub,
+        IAuthService authService,
+        ISessionService sessionService,
+        IReportExportService reportExport)
     {
         _salesService = salesService;
         _aliasService = aliasService;
+        _cloudHub = cloudHub;
+        _authService = authService;
+        _sessionService = sessionService;
+        _reportExport = reportExport;
+        _activeWorkbookName = Preferences.Default.Get(Constants.UploadedWorkbookNamePrefKey, string.Empty);
 
-        LoadDataCommand = new Command(async () => await LoadDataAsync());
         ManualRefreshCommand = new Command(async () => await RefreshDataAsync());
-        ViewAsSalespersonCommand = new Command(async () => await ViewAsSalespersonAsync(SelectedSalesperson));
-        OpenSalespersonCardCommand = new Command<SalespersonSummaryCard>(async (card) => await OpenSalespersonCardAsync(card));
-        OpenDataEntryCommand = new Command(async () => await Shell.Current.GoToAsync("DataEntryPage"));
-        FilterTransactionsCommand = new Command<string>(async (key) => await FilterTransactionsAsync(key));
+        OpenAnalyticsCommand = new Command(async () => await Shell.Current.GoToAsync(AnalyticsViewModel.Route));
+        OpenPartyRulesCommand = new Command(async () => await Shell.Current.GoToAsync(PartyRulesViewModel.Route));
+        OpenUploadExcelCommand = new Command(async () => await Shell.Current.GoToAsync(UploadExcelViewModel.Route));
+        ExportPendingReportCommand = new Command(async () => await ExportPendingReportAsync());
+        OpenExportedReportCommand = new Command(async () => await OpenExportedReportAsync());
+        DismissExportMessageCommand = new Command(() =>
+        {
+            ExportMessage = null;
+            ExportedFilePath = null;
+        });
+        FilterPendingSectionCommand = new Command<string>(async key => await FilterPendingSectionAsync(key));
+        ScrollToOldPendingCommand = new Command(() => ScrollToOldPendingRequested?.Invoke());
+        ClearSalespersonFilterCommand = new Command(() => SelectedSalesperson = null);
 
-        Transactions = new TransactionsList(
+        Documents = new DocumentTrackingList(
             _salesService,
             () => Period.Range,
-            () => null,
-            () => Period.IsCustomMode && !Period.HasCustomApplied); // null = all salespeople
-        Period.Changed += () => _ = LoadDataAsync();
+            () => SelectedSalesperson?.Id,
+            () => true,
+            () => _actingAdminUsername,
+            onDataMutatedAsync: LoadDataAsync,
+            isUnappliedCustomProvider: () => Period.IsCustomMode && !Period.HasCustomApplied,
+            sectionTitle: "Other Party GRN / PO Pending",
+            initialFilter: DocumentCollectionFilter.PendingDelivered);
 
+        OldDocuments = new DocumentTrackingList(
+            _salesService,
+            () => Period.Range,
+            () => SelectedSalesperson?.Id,
+            () => true,
+            () => _actingAdminUsername,
+            onDataMutatedAsync: LoadDataAsync,
+            isUnappliedCustomProvider: () => Period.IsCustomMode && !Period.HasCustomApplied,
+            sectionTitle: "Old GRN / PO Pending (> 1 Month)",
+            initialFilter: DocumentCollectionFilter.AllUncollected,
+            olderThanOneMonthFilter: true,
+            showStatusPills: false,
+            emptyMessage: "No GRN / PO bills older than 1 month pending.");
+
+        Period.Changed += () => _ = LoadDataAsync();
         LoadSalespeople();
     }
 
@@ -305,164 +239,126 @@ public class AdminDashboardViewModel : BaseViewModel
     {
         Salespeople.Clear();
         foreach (var sp in _aliasService.GetAllSalespeople())
-        {
             Salespeople.Add(sp);
-        }
-    }
-
-    // ---- Filter builders: apply the selected period to every filter type ----
-    private SalesFilter BuildSalesFilter()
-    {
-        var (from, to) = Period.Range;
-        return new SalesFilter { DateFrom = from, DateTo = to };
-    }
-
-    private ReturnFilter BuildReturnFilter()
-    {
-        var (from, to) = Period.Range;
-        return new ReturnFilter { DateFrom = from, DateTo = to };
-    }
-
-    private AmendmentFilter BuildAmendmentFilter()
-    {
-        var (from, to) = Period.Range;
-        return new AmendmentFilter { DateFrom = from, DateTo = to };
     }
 
     public async Task LoadDataAsync()
     {
+        _activeWorkbookName = Preferences.Default.Get(Constants.UploadedWorkbookNamePrefKey, string.Empty);
+        OnPropertyChanged(nameof(WorkbookSourceCaption));
+
         IsBusy = true;
         ErrorMessage = null;
 
         try
         {
+            var session = await _sessionService.RestoreSessionAsync();
+            _actingAdminUsername = session?.Username;
+
             var availableMonths = await _salesService.GetAvailableMonthsAsync();
             Period.SetAvailableMonths(availableMonths);
 
             if (Period.IsCustomMode && !Period.HasCustomApplied)
             {
-                TotalSalesCount = 0;
-                TotalSalesAmount = 0;
-                TotalReturnsCount = 0;
-                TotalReturnsAmount = 0;
-                TotalAmendmentsCount = 0;
-                TotalAmendmentsAmount = 0;
-                PaidBillsCount = 0;
-                PaidBillsAmount = 0;
-                NotReceivedBillsCount = 0;
-                NotReceivedBillsAmount = 0;
-                SalespersonCards.Clear();
+                _requiredBillsCount = 0;
+                _requiredBillsAmount = 0;
+                _bothCollectedCount = 0;
+                _bothCollectedAmount = 0;
+                _grnReceivedCount = 0;
+                _grnReceivedAmount = 0;
+                _poReceivedCount = 0;
+                _poReceivedAmount = 0;
+                _pendingDeliveredCount = 0;
+                _pendingDeliveredAmount = 0;
+                _awaitingDeliveryCount = 0;
+                _awaitingDeliveryAmount = 0;
+                _oldPendingCount = 0;
+                _oldPendingAmount = 0;
 
                 CustomEmptyTitle = "No data";
                 CustomEmptySubtitle = "Pick From and To dates above, then tap Apply.";
                 IsCustomNoData = true;
                 RefreshSummaryDisplayProperties();
-                await Transactions.ReloadAsync();
-            SalespersonCardsReloaded?.Invoke();
+                Documents.UpdatePendingPartyChips(Array.Empty<PartyPendingSummary>());
+                OldDocuments.UpdatePendingPartyChips(Array.Empty<PartyPendingSummary>());
+                await Documents.ReloadAsync();
+                await OldDocuments.ReloadAsync();
                 return;
             }
 
-            var salesFilter = BuildSalesFilter();
-            var salesTotals = await _salesService.GetSalesTotalsAsync(salesFilter);
-            // var historyTotals = await _salesService.GetSalesHistoryTotalsAsync(salesFilter); // Sales History disabled
-            var returnTotals = await _salesService.GetReturnsTotalsAsync(BuildReturnFilter());
-            var amendmentTotals = await _salesService.GetAmendmentsTotalsAsync(BuildAmendmentFilter());
-            var paymentTotals = await _salesService.GetPaymentTotalsAsync(salesFilter);
-
-            TotalSalesCount = salesTotals.BillCount;
-            TotalSalesAmount = salesTotals.NetSalesSum;
-            // TotalHistoryCount = historyTotals.BillCount; // Sales History disabled
-            TotalReturnsCount = returnTotals.BillCount;
-            TotalReturnsAmount = returnTotals.NetSalesSum;
-            TotalAmendmentsCount = amendmentTotals.BillCount;
-            TotalAmendmentsAmount = amendmentTotals.NetSalesSum;
-
-            PaidBillsCount = paymentTotals.PaidCount;
-            PaidBillsAmount = paymentTotals.PaidAmount;
-            NotReceivedBillsCount = paymentTotals.NotReceivedCount;
-            NotReceivedBillsAmount = paymentTotals.NotReceivedAmount;
-
-            var summaries = await _salesService.GetSalespersonSummariesAsync(salesFilter);
-            SalespersonCards.Clear();
-            foreach (var card in summaries)
+            var (from, to) = Period.Range;
+            var filter = new SalesFilter
             {
-                if (Period.IsCustomMode && card.BillCount == 0 && card.ReturnsCount == 0)
-                    continue;
+                DateFrom = from,
+                DateTo = to,
+                SalespersonId = SelectedSalesperson?.Id
+            };
 
-                SalespersonCards.Add(card);
-            }
+            var docOverview = await _salesService.GetDocumentOverviewAsync(filter);
+            _requiredBillsCount = docOverview.RequiredBillsCount;
+            _requiredBillsAmount = docOverview.RequiredBillsAmount;
+            _bothCollectedCount = docOverview.BothCollectedCount;
+            _bothCollectedAmount = docOverview.BothCollectedAmount;
+            _grnReceivedCount = docOverview.GrnReceivedCount;
+            _grnReceivedAmount = docOverview.GrnReceivedAmount;
+            _poReceivedCount = docOverview.PoReceivedCount;
+            _poReceivedAmount = docOverview.PoReceivedAmount;
+            _pendingDeliveredCount = docOverview.PendingDeliveredCount;
+            _pendingDeliveredAmount = docOverview.PendingDeliveredAmount;
+            _awaitingDeliveryCount = docOverview.AwaitingDeliveryCount;
+            _awaitingDeliveryAmount = docOverview.AwaitingDeliveryAmount;
+            _oldPendingCount = docOverview.OldPendingCount;
+            _oldPendingAmount = docOverview.OldPendingAmount;
 
-            if (Period.IsCustomMode && TotalSalesCount == 0 && TotalReturnsCount == 0 && TotalAmendmentsCount == 0)
-            {
-                CustomEmptyTitle = "No data";
-                CustomEmptySubtitle = "No sales, returns, or amendments found in the selected custom date range.";
-                IsCustomNoData = true;
-            }
-            else
-            {
-                IsCustomNoData = false;
-            }
-
-            RefreshSummaryDisplayProperties();
-
-            // Sync picker items with all discovered salespeople if any are missing
+            // Keep Salesperson picker updated with any IDs discovered in synced Excel.
+            var summaries = await _salesService.GetSalespersonSummariesAsync(new SalesFilter { DateFrom = from, DateTo = to });
             var existingIds = new HashSet<string>(Salespeople.Select(s => s.Id), StringComparer.OrdinalIgnoreCase);
             foreach (var card in summaries)
             {
-                if (!string.IsNullOrWhiteSpace(card.Id) && !existingIds.Contains(card.Id))
+                if (string.IsNullOrWhiteSpace(card.Id))
+                    continue;
+
+                var normalizedId = card.Id.Trim().ToUpperInvariant();
+                if (_aliasService.GetSalespersonById(normalizedId) == null)
+                {
+                    _aliasService.AddSalesperson(new Salesperson
+                    {
+                        Id = normalizedId,
+                        DisplayName = string.IsNullOrWhiteSpace(card.DisplayName) ? normalizedId : card.DisplayName
+                    });
+                }
+
+                if (!existingIds.Contains(normalizedId))
                 {
                     Salespeople.Add(new Salesperson
                     {
-                        Id = card.Id,
+                        Id = normalizedId,
                         DisplayName = card.DisplayName
                     });
-                    existingIds.Add(card.Id);
+                    existingIds.Add(normalizedId);
                 }
             }
 
-            await Transactions.ReloadAsync();
-            SalespersonCardsReloaded?.Invoke();
+            IsCustomNoData = Period.IsCustomMode && _requiredBillsCount == 0;
+            CustomEmptyTitle = "No PO / GRN bills";
+            CustomEmptySubtitle = "No required PO/GRN bills found in the selected custom range.";
+
+            RefreshSummaryDisplayProperties();
+            Documents.UpdatePendingPartyChips(docOverview.PendingParties);
+            OldDocuments.UpdatePendingPartyChips(docOverview.PendingParties);
+            await Documents.ReloadAsync();
+            await OldDocuments.ReloadAsync();
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"Failed to load admin summary: {ex.Message}";
-            Logger.Error("Admin summary error", ex);
+            ErrorMessage = $"Failed to load admin overview: {ex.Message}";
+            Logger.Error("Admin overview error", ex);
         }
         finally
         {
             IsInitialLoading = false;
             IsBusy = false;
         }
-    }
-
-    private void RefreshSummaryDisplayProperties()
-    {
-        OnPropertyChanged(nameof(NetSalesAmount));
-        OnPropertyChanged(nameof(TotalSalesDisplay));
-        OnPropertyChanged(nameof(TotalSalesCountDisplay));
-        OnPropertyChanged(nameof(TotalReturnsDisplay));
-        OnPropertyChanged(nameof(TotalReturnsCountDisplay));
-        OnPropertyChanged(nameof(TotalAmendmentsDisplay));
-        OnPropertyChanged(nameof(TotalAmendmentsCountDisplay));
-        OnPropertyChanged(nameof(PaidBillsDisplay));
-        OnPropertyChanged(nameof(PaidBillsCountDisplay));
-        OnPropertyChanged(nameof(NotReceivedBillsDisplay));
-        OnPropertyChanged(nameof(NotReceivedBillsCountDisplay));
-    }
-
-    private async Task FilterTransactionsAsync(string? filterKey)
-    {
-        var type = filterKey switch
-        {
-            "Paid" => TransactionType.Paid,
-            "NotRecorded" => TransactionType.NotRecorded,
-            "Returns" => TransactionType.Returns,
-            "Amendments" => TransactionType.Amendments,
-            _ => TransactionType.Sales
-        };
-
-        await Transactions.SelectTypeAsync(type);
-        ScrollToTransactionsRequested?.Invoke();
     }
 
     public async Task RefreshDataAsync()
@@ -477,6 +373,7 @@ public class AdminDashboardViewModel : BaseViewModel
             {
                 LastUpdated = result.RefreshedAt;
                 await LoadDataAsync();
+                await _authService.EnsureSalespersonAccountsAsync(_aliasService.GetAllSalespeople());
             }
             else
             {
@@ -486,7 +383,7 @@ public class AdminDashboardViewModel : BaseViewModel
         catch (Exception ex)
         {
             ErrorMessage = $"Refresh failed: {ex.Message}";
-            Logger.Error("Refresh error", ex);
+            Logger.Error("Admin refresh error", ex);
         }
         finally
         {
@@ -495,43 +392,109 @@ public class AdminDashboardViewModel : BaseViewModel
         }
     }
 
-    private async Task OpenSalespersonCardAsync(SalespersonSummaryCard? card)
+    private async Task FilterPendingSectionAsync(string? key)
     {
-        if (card == null || string.IsNullOrWhiteSpace(card.Id))
-            return;
-
-        var sp = _aliasService.GetSalespersonById(card.Id) ?? new Salesperson
+        var filter = key switch
         {
-            Id = card.Id,
-            DisplayName = card.DisplayName
+            "Received" => DocumentCollectionFilter.Received,
+            "AwaitingDelivery" => DocumentCollectionFilter.AwaitingDelivery,
+            "All" => DocumentCollectionFilter.AllRequired,
+            _ => DocumentCollectionFilter.PendingDelivered
         };
 
-        await ViewAsSalespersonAsync(sp);
+        await Documents.SelectFilterAsync(filter);
+        ScrollToPendingRequested?.Invoke();
     }
 
-    private async Task ViewAsSalespersonAsync(Salesperson? salesperson)
+    private async Task ExportPendingReportAsync()
     {
-        if (salesperson is null)
-        {
-            ErrorMessage = "Please select a salesperson ID first";
-            Logger.Info("No salesperson selected");
+        if (IsBusy)
             return;
-        }
 
+        IsBusy = true;
         ErrorMessage = null;
+        ExportMessage = null;
+        ExportedFilePath = null;
 
         try
         {
-            // Pushed navigation with chosen Salesperson
-            await Shell.Current.GoToAsync(SalespersonDashboardViewModel.ViewAsRoute, new Dictionary<string, object>
+            var (from, to) = Period.Range;
+            var exportFilter = new SalesFilter
             {
-                [SalespersonDashboardViewModel.SalespersonQueryKey] = salesperson
-            });
+                DateFrom = from,
+                DateTo = to,
+                SalespersonId = SelectedSalesperson?.Id,
+                Page = 1,
+                PageSize = 10000
+            };
+
+            var overview = await _salesService.GetDocumentOverviewAsync(exportFilter);
+            var oldPage = await _salesService.GetDocumentTrackingItemsAsync(
+                exportFilter,
+                partyGroupKey: null,
+                collectionFilter: DocumentCollectionFilter.AllUncollected,
+                olderThanOneMonth: true);
+            var allPendingPage = await _salesService.GetDocumentTrackingItemsAsync(
+                exportFilter,
+                partyGroupKey: null,
+                collectionFilter: DocumentCollectionFilter.AllUncollected,
+                olderThanOneMonth: null);
+
+            var exportResult = await _reportExport.ExportPendingDocumentsReportAsync(
+                Period.Description,
+                SelectedSalesperson?.DisplayWithId,
+                overview,
+                oldPage.Items,
+                allPendingPage.Items);
+
+            if (!exportResult.Success)
+            {
+                ErrorMessage = exportResult.ErrorMessage;
+                return;
+            }
+
+            ExportedFilePath = exportResult.FilePath;
+            ExportMessage = exportResult.Message;
+
+#if !WINDOWS
+            if (!string.IsNullOrWhiteSpace(exportResult.FilePath))
+                await _reportExport.OpenOrShareFileAsync(exportResult.FilePath);
+#endif
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"Failed to open salesperson dashboard: {ex.Message}";
-            Logger.Error("View-as salesperson error", ex);
+            ErrorMessage = $"Failed to export PO/GRN report: {ex.Message}";
+            Logger.Error("ExportPendingReportAsync failed", ex);
         }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task OpenExportedReportAsync()
+    {
+        if (string.IsNullOrWhiteSpace(ExportedFilePath))
+            return;
+
+        var res = await _reportExport.OpenOrShareFileAsync(ExportedFilePath);
+        if (!res.Success)
+            ErrorMessage = res.ErrorMessage;
+    }
+
+    private void RefreshSummaryDisplayProperties()
+    {
+        OnPropertyChanged(nameof(BothCollectedDisplay));
+        OnPropertyChanged(nameof(BothCollectedCountDisplay));
+        OnPropertyChanged(nameof(GrnReceivedDisplay));
+        OnPropertyChanged(nameof(GrnReceivedCountDisplay));
+        OnPropertyChanged(nameof(PoReceivedDisplay));
+        OnPropertyChanged(nameof(PoReceivedCountDisplay));
+        OnPropertyChanged(nameof(PendingDeliveredDisplay));
+        OnPropertyChanged(nameof(PendingDeliveredCountDisplay));
+        OnPropertyChanged(nameof(AwaitingDeliveryDisplay));
+        OnPropertyChanged(nameof(AwaitingDeliveryCountDisplay));
+        OnPropertyChanged(nameof(OldPendingDisplay));
+        OnPropertyChanged(nameof(OldPendingCountDisplay));
     }
 }

@@ -7,6 +7,7 @@ public interface ISalesService
 {
     // Sales (current period)
     Task<PagedResult<Sale>> GetSalesAsync(SalesFilter filter, CancellationToken ct = default);
+    Task<PagedResult<SaleOrReturnItem>> GetSalesAndReturnsAsync(SalesFilter filter, CancellationToken ct = default);
 
     // Sales History (Sep 2024 - Oct 2025)
     Task<PagedResult<Sale>> GetSalesHistoryAsync(SalesFilter filter, CancellationToken ct = default);
@@ -19,6 +20,7 @@ public interface ISalesService
 
     // Totals for visible rows
     Task<Totals> GetSalesTotalsAsync(SalesFilter filter, CancellationToken ct = default);
+    Task<Totals> GetSalesAndReturnsTotalsAsync(SalesFilter filter, CancellationToken ct = default);
     Task<Totals> GetSalesHistoryTotalsAsync(SalesFilter filter, CancellationToken ct = default);
     Task<Totals> GetReturnsTotalsAsync(ReturnFilter filter, CancellationToken ct = default);
     Task<Totals> GetAmendmentsTotalsAsync(AmendmentFilter filter, CancellationToken ct = default);
@@ -38,14 +40,132 @@ public interface ISalesService
     // Data Entry operations
     Task<OperationResult> AddSaleAsync(Sale sale, CancellationToken ct = default);
     Task<OperationResult> UpdateSalePaymentStatusAsync(string billRefNo, PaymentStatus status, decimal paymentAmount, DateTime? paymentDate, CancellationToken ct = default);
+    Task<OperationResult> UpdateSaleDocumentsAsync(
+        string billRefNo,
+        DateTime billDate,
+        DeliveryStatus deliveryStatus,
+        string? poNumber,
+        string? grnNumber,
+        DateTime? grnDate,
+        decimal? grnAmount,
+        CancellationToken ct = default);
     Task<OperationResult> AddReturnAsync(Return ret, CancellationToken ct = default);
     Task<OperationResult> AddAmendmentAsync(Amendment amendment, CancellationToken ct = default);
     Task<OperationResult> AddPartyAsync(Party party, CancellationToken ct = default);
+    Task<OperationResult> AddSalespersonAsync(Salesperson salesperson, CancellationToken ct = default);
     Task<IReadOnlyList<Sale>> GetAllSalesForLookupAsync(CancellationToken ct = default);
 
-    // Refresh data from mailbox
+    // First-priority PO / GRN tracking & Admin party rules
+    Task<PartyRuleBook> GetPartyRuleBookAsync(CancellationToken ct = default);
+    Task<OperationResult> UpdatePartyGroupRuleAsync(string groupKey, string displayName, DocumentRequirementMode mode, string? actingUsername = null, CancellationToken ct = default);
+    Task<OperationResult> UpdatePartyLocationRuleAsync(string locationKey, string groupKey, string displayName, string? partyId, DocumentRequirementMode mode, string? actingUsername = null, CancellationToken ct = default);
+    Task<OperationResult> UpdateSaleRuleAsync(string billRefNo, DateTime billDate, string partyName, DocumentRequirementMode mode, string? actingUsername = null, CancellationToken ct = default);
+    Task<OperationResult> UpdateDefaultOtherPartiesModeAsync(DocumentRequirementMode? mode, string? actingUsername = null, CancellationToken ct = default);
+    Task<OperationResult> RemoveLocationRuleAsync(string locationKey, string? actingUsername = null, CancellationToken ct = default);
+    Task<OperationResult> RemoveSaleRuleAsync(string saleKey, string? actingUsername = null, CancellationToken ct = default);
+    Task<IReadOnlyList<PartyGroupSummary>> GetDiscoveredPartyGroupsAsync(CancellationToken ct = default);
+    Task<DocumentOverviewSummary> GetDocumentOverviewAsync(SalesFilter filter, CancellationToken ct = default);
+    Task<PagedResult<SaleDocumentTrackingItem>> GetDocumentTrackingItemsAsync(
+        SalesFilter filter,
+        string? partyGroupKey = null,
+        DocumentCollectionFilter? collectionFilter = null,
+        bool? olderThanOneMonth = null,
+        CancellationToken ct = default);
+    Task<IReadOnlyList<SaleDocumentTrackingItem>> GetDocumentItemsForPartyAsync(
+        string? partyId,
+        string? partyName,
+        string? salespersonId = null,
+        CancellationToken ct = default);
+
+    // Refresh data from central Google Drive hub / local fallback, or upload workbook
     Task<RefreshResult> RefreshAsync(CancellationToken ct = default);
+    Task<RefreshResult> UploadWorkbookAsync(Stream excelStream, string fileName, bool mergeWithExisting = true, CancellationToken ct = default);
+    Task<RefreshResult> RestoreBundledWorkbookAsync(CancellationToken ct = default);
+
+    // Duplicate cleanup & Admin retention policy (>= 1 month; compress or delete older data)
+    Task<DataRetentionPolicy> GetRetentionPolicyAsync(CancellationToken ct = default);
+    Task<OperationResult> UpdateRetentionPolicyAsync(
+        int retentionMonths,
+        DataRetentionAction action,
+        bool removeDuplicatesOnMerge,
+        string? actingUsername = null,
+        CancellationToken ct = default);
+    Task<RetentionExecutionResult> RunDeduplicationAndRetentionAsync(bool syncToCloud = true, CancellationToken ct = default);
+    Task<RetentionArchiveSummary> GetRetentionArchiveSummaryAsync(CancellationToken ct = default);
+    Task<ReportExportResult> ExportCompressedArchiveAsync(CancellationToken ct = default);
+    Task<OperationResult> DeleteCompressedArchiveAsync(CancellationToken ct = default);
 }
+
+public enum DocumentCollectionFilter
+{
+    AllRequired,
+    PendingDelivered,
+    AwaitingDelivery,
+    Received,
+    AllUncollected
+}
+
+public sealed record SaleDocumentTrackingItem(
+    Sale SaleItem,
+    DocumentRequirementMode RequirementMode,
+    PartyRuleScope RuleScope,
+    string PartyGroupKey,
+    string PartyGroupDisplayName,
+    string LocationKey,
+    string LocationDisplay,
+    bool IsDelivered,
+    bool HasPo,
+    bool HasGrn,
+    bool IsCollected,
+    string SalespersonDisplay,
+    string MissingSummary,
+    bool IsOlderThanOneMonth = false,
+    int AgeDays = 0)
+{
+    public string RequirementLabel => RequirementMode.ToDisplayLabel();
+    public bool NeedsCollection => RequirementMode != DocumentRequirementMode.NotRequired && !IsCollected;
+    public string AgeLabel => IsOlderThanOneMonth ? $"{AgeDays}d old (> 1 mo)" : $"{AgeDays}d";
+    public string CollectionStateLabel => IsCollected
+        ? (RequirementMode == DocumentRequirementMode.PoAndGrnRequired ? "PO & GRN Received" : "GRN Received")
+        : (!IsDelivered ? "Awaiting Delivery" : MissingSummary);
+}
+
+public sealed record PartyPendingSummary(
+    string GroupKey,
+    string DisplayName,
+    int PendingCount,
+    decimal PendingAmount,
+    DocumentRequirementMode DominantMode);
+
+public sealed record PartyGroupSummary(
+    string GroupKey,
+    string DisplayName,
+    DocumentRequirementMode ActiveMode,
+    bool IsExplicitRule,
+    int TotalBillsCount,
+    int BranchCount,
+    IReadOnlyList<string> SampleBranches);
+
+public sealed class DocumentOverviewSummary
+{
+    public int RequiredBillsCount { get; init; }
+    public decimal RequiredBillsAmount { get; init; }
+    public int BothCollectedCount { get; init; }
+    public decimal BothCollectedAmount { get; init; }
+    public int GrnReceivedCount { get; init; }
+    public decimal GrnReceivedAmount { get; init; }
+    public int PoReceivedCount { get; init; }
+    public decimal PoReceivedAmount { get; init; }
+    public int PendingDeliveredCount { get; init; }
+    public decimal PendingDeliveredAmount { get; init; }
+    public int AwaitingDeliveryCount { get; init; }
+    public decimal AwaitingDeliveryAmount { get; init; }
+    public int OldPendingCount { get; init; }
+    public decimal OldPendingAmount { get; init; }
+    public List<PartyPendingSummary> PendingParties { get; init; } = new();
+}
+
+public sealed record SaleOrReturnItem(DateTime BillDate, decimal NetSales, string PartyName, string BillRefNo, Sale? SaleItem = null, Return? ReturnItem = null);
 
 public sealed class SalesFilter
 {
@@ -131,4 +251,15 @@ public sealed class RefreshResult
     public int HistoryCount { get; init; }
     public int ReturnsCount { get; init; }
     public int AmendmentsCount { get; init; }
+    public bool WasMerged { get; init; }
+    public int AddedSalesCount { get; init; }
+    public int UpdatedSalesCount { get; init; }
+    public int PreservedSalesCount { get; init; }
+    public int AddedReturnsCount { get; init; }
+    public int UpdatedReturnsCount { get; init; }
+    public int AddedAmendmentsCount { get; init; }
+    public int UpdatedAmendmentsCount { get; init; }
+    public int DuplicatesRemovedCount { get; init; }
+    public int RetentionAffectedCount { get; init; }
+    public string? RetentionSummaryNote { get; init; }
 }

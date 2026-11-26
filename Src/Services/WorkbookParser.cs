@@ -12,45 +12,49 @@ public sealed class WorkbookParser : IWorkbookParser
     {
         Logger.Info("Starting workbook parse");
 
-        var workbook = new XLWorkbook(workbookStream);
-        var result = new Workbook
+        return await Task.Run(() =>
         {
-            LoadedAt = DateTime.UtcNow,
-            IsValid = false
-        };
+            var result = new Workbook
+            {
+                LoadedAt = DateTime.UtcNow,
+                IsValid = false
+            };
 
-        try
-        {
-            // Parse each required sheet
-            var sales = ParseSalesSheet(workbook, Constants.SalesSheetName, false, ct);
-            // Sales History option disabled - currently unused
-            // var history = string.Equals(Constants.SalesSheetName, Constants.SalesHistorySheetName, StringComparison.OrdinalIgnoreCase)
-            //     ? new List<Sale>()
-            //     : ParseSalesSheet(workbook, Constants.SalesHistorySheetName, true, ct);
+            try
+            {
+                using var workbook = new XLWorkbook(workbookStream);
 
-            var returns = ParseReturnsSheet(workbook, ct);
-            var amendments = ParseAmendmentsSheet(workbook, ct);
+                // Parse each required sheet
+                var sales = ParseSalesSheet(workbook, Constants.SalesSheetName, false, ct);
+                // Sales History option disabled - currently unused
+                // var history = string.Equals(Constants.SalesSheetName, Constants.SalesHistorySheetName, StringComparison.OrdinalIgnoreCase)
+                //     ? new List<Sale>()
+                //     : ParseSalesSheet(workbook, Constants.SalesHistorySheetName, true, ct);
 
-            // Flag duplicate bill numbers
-            FlagDuplicateBills(sales);
-            // FlagDuplicateBills(history);
+                var returns = ParseReturnsSheet(workbook, ct);
+                var amendments = ParseAmendmentsSheet(workbook, ct);
 
-            result.Sales = sales;
-            result.SalesHistory = new List<Sale>();
-            result.Returns = returns;
-            result.Amendments = amendments;
-            result.IsValid = true;
+                // Flag duplicate bill numbers
+                FlagDuplicateBills(sales);
+                // FlagDuplicateBills(history);
 
-            Logger.Info($"Workbook parsed: {sales.Count} sales, {returns.Count} returns, {amendments.Count} amendments");
-        }
-        catch (Exception ex)
-        {
-            Logger.Error("Workbook parse failed", ex);
-            result.IsValid = false;
-            result.ValidationError = ex.Message;
-        }
+                result.Sales = sales;
+                result.SalesHistory = new List<Sale>();
+                result.Returns = returns;
+                result.Amendments = amendments;
+                result.IsValid = true;
 
-        return result;
+                Logger.Info($"Workbook parsed: {sales.Count} sales, {returns.Count} returns, {amendments.Count} amendments");
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("Workbook parse failed", ex);
+                result.IsValid = false;
+                result.ValidationError = ex.Message;
+            }
+
+            return result;
+        }, ct);
     }
 
     private static IXLWorksheet? GetSheet(XLWorkbook workbook, string name) =>

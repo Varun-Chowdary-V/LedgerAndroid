@@ -5,12 +5,15 @@ namespace LedgerAndroid.Src.Models;
 /// </summary>
 public static class BuildConfig
 {
-    // IMAP Configuration (injected at build)
+    // Optional build-time Google Drive Central Hub configuration (Apps Script Web App + Sync Key)
+    public static string CloudHubUrl => "";
+    public static string CloudHubApiKey => "";
+
+    // Optional fallback IMAP/SMTP configuration (injected at build if not using Central Hub OTP)
     public static string ImapUsername => ""; // Dedicated Outlook mailbox email
     public static string ImapPassword => ""; // App password for the mailbox
 
-    // User accounts (injected at build) - password hashes are bcrypt/Argon2 with salt
-    // Format: username, role, linkedSalespersonId, passwordHash, salt
+    // Fallback seed accounts - overwritten cleanly by MauiProgram with PBKDF2 hashes at startup
     public static readonly User[] Users = new User[]
     {
         new()
@@ -19,15 +22,17 @@ public static class BuildConfig
             Role = Role.Admin,
             LinkedSalespersonId = "SMN00000",
             PasswordHash = "AQAAAAEAACcSAAAAEITdyQ2kROK4k+HA0MC2sI8p8W3xJdMZ2Y8n5kJ7gKb5T8G0fIqb5T8G0fIqb5T8G0fIq",
-            Salt = "dGhlc2VjdXJl"
+            Salt = "dGhlc2VjdXJl",
+            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
         },
         new()
         {
-            Username = "salesperson",
+            Username = "SMN00001",
             Role = Role.Salesperson,
             LinkedSalespersonId = "SMN00001",
             PasswordHash = "AQAAAAEAACcSAAAAEITdyQ2kROK4k+HA0MC2sI8p8W3xJdMZ2Y8n5kJ7gKb5T8G0fIqb5T8G0fIqb5T8G0fIq",
-            Salt = "dGhlc2VjdXJl"
+            Salt = "dGhlc2VjdXJl",
+            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
         }
     };
 

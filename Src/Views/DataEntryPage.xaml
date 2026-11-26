@@ -3,39 +3,56 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:views="clr-namespace:LedgerAndroid.Src.Views"
              xmlns:viewmodels="clr-namespace:LedgerAndroid.Src.ViewModels"
+             xmlns:models="clr-namespace:LedgerAndroid.Src.Models"
              x:Class="LedgerAndroid.Src.Views.DataEntryPage"
              x:DataType="viewmodels:DataEntryViewModel"
              Title="Data Entry">
 
     <ScrollView>
-        <VerticalStackLayout Padding="20" Spacing="16">
+        <VerticalStackLayout x:Name="RootLayout" Padding="16" Spacing="14" MaximumWidthRequest="1040" HorizontalOptions="Fill">
 
             <!-- Page Header -->
             <Label Text="Data Entry"
                    Style="{StaticResource PageTitle}" />
 
             <!-- Status Banners -->
-            <Frame BackgroundColor="{AppThemeBinding Light={StaticResource PaidContainer}, Dark={StaticResource PaidContainerDark}}"
-                   BorderColor="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}"
-                   Padding="12" CornerRadius="8"
-                   IsVisible="{Binding SuccessMessage, Converter={StaticResource StringIsNotNullOrEmptyConverter}}">
+            <Border BackgroundColor="{AppThemeBinding Light={StaticResource PaidContainer}, Dark={StaticResource PaidContainerDark}}"
+                    Stroke="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}"
+                    Padding="12" StrokeShape="RoundRectangle 8"
+                    IsVisible="{Binding SuccessMessage, Converter={StaticResource StringIsNotNullOrEmptyConverter}}">
                 <Label Text="{Binding SuccessMessage}"
                        TextColor="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}"
                        FontAttributes="Bold" FontSize="14" />
-            </Frame>
+            </Border>
 
-            <Frame BackgroundColor="{AppThemeBinding Light={StaticResource DangerContainer}, Dark={StaticResource DangerContainerDark}}"
-                   BorderColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
-                   Padding="12" CornerRadius="8"
-                   IsVisible="{Binding StatusErrorMessage, Converter={StaticResource StringIsNotNullOrEmptyConverter}}">
+            <Border BackgroundColor="{AppThemeBinding Light={StaticResource DangerContainer}, Dark={StaticResource DangerContainerDark}}"
+                    Stroke="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
+                    Padding="12" StrokeShape="RoundRectangle 8"
+                    IsVisible="{Binding StatusErrorMessage, Converter={StaticResource StringIsNotNullOrEmptyConverter}}">
                 <Label Text="{Binding StatusErrorMessage}"
                        TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
                        FontAttributes="Bold" FontSize="14" />
-            </Frame>
+            </Border>
 
             <!-- Navigation Tabs (Pill Buttons) -->
-            <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
+            <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="{OnPlatform Default='Never', WinUI='Default'}">
                 <HorizontalStackLayout Spacing="8">
+                    <Button Text="PO / GRN"
+                            Command="{Binding SwitchTabCommand}"
+                            CommandParameter="6"
+                            FontSize="13"
+                            Padding="16,8"
+                            CornerRadius="20"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
+                            TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
+                        <Button.Triggers>
+                            <DataTrigger TargetType="Button" Binding="{Binding IsPoGrnTab}" Value="True">
+                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
+                            </DataTrigger>
+                        </Button.Triggers>
+                    </Button>
+
                     <Button Text="Sale"
                             Command="{Binding SwitchTabCommand}"
                             CommandParameter="0"
@@ -101,6 +118,7 @@
                     </Button>
 
                     <Button Text="Salesman"
+                            IsVisible="{Binding IsAdmin}"
                             Command="{Binding SwitchTabCommand}"
                             CommandParameter="4"
                             FontSize="13"
@@ -138,10 +156,165 @@
                                   LoadingText="Saving..." />
 
             <!-- ============================================================ -->
+            <!-- FORM 7: PARTY -> PO & GRN COLLECTION                         -->
+            <!-- ============================================================ -->
+            <Border IsVisible="{Binding IsPoGrnTab}" Padding="16" StrokeShape="RoundRectangle 12"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
+                <VerticalStackLayout Spacing="14">
+                    <Label Text="Collect Party PO &amp; GRN" FontSize="18" FontFamily="OpenSansSemibold"
+                           TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                    <Label Text="Select or click a party below to view its delivered bills and enter PO No. / GRN No."
+                           Style="{StaticResource CaptionText}" />
+
+                    <!-- Quick Pending Party Pills -->
+                    <VerticalStackLayout Spacing="6" IsVisible="{Binding HasQuickPendingParties}">
+                        <Label Text="Pending Parties (Tap to select)" FontSize="12" FontFamily="OpenSansSemibold" />
+                        <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="{OnPlatform Default='Never', WinUI='Default'}">
+                            <HorizontalStackLayout BindableLayout.ItemsSource="{Binding QuickPendingParties}" Spacing="6">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="models:Party">
+                                        <Button Text="{Binding Name}"
+                                                FontSize="11"
+                                                Padding="10,6"
+                                                MinimumHeightRequest="34"
+                                                CornerRadius="16"
+                                                BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}"
+                                                TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                                                Command="{Binding Source={RelativeSource AncestorType={x:Type viewmodels:DataEntryViewModel}}, Path=SelectQuickPartyCommand}"
+                                                CommandParameter="{Binding .}" />
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </HorizontalStackLayout>
+                        </ScrollView>
+                    </VerticalStackLayout>
+
+                    <!-- Step 1: Select Any Party -->
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="1. Select Party *" FontSize="13" FontFamily="OpenSansSemibold" />
+                        <views:SearchablePickerView ItemsSource="{Binding Parties}"
+                                                    ItemDisplayProperty="DisplayWithId"
+                                                    SelectedItem="{Binding DocSelectedParty}"
+                                                    Title="Click to select a Party..."
+                                                    SearchPlaceholder="Search party name or location..." />
+                    </VerticalStackLayout>
+
+                    <!-- Step 2: Shown AFTER Party is Clicked -->
+                    <VerticalStackLayout Spacing="12" IsVisible="{Binding HasDocSelectedParty}">
+
+                        <Border Padding="10" StrokeShape="RoundRectangle 8"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}">
+                            <Label Text="{Binding DocPartyRuleCaption}"
+                                   FontSize="12"
+                                   FontFamily="OpenSansSemibold"
+                                   TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                        </Border>
+
+                        <Label Text="No sales bills found for this party."
+                               IsVisible="{Binding HasNoDocPartyBills}"
+                               Style="{StaticResource CaptionText}"
+                               HorizontalTextAlignment="Center" />
+
+                        <VerticalStackLayout Spacing="10" IsVisible="{Binding HasDocPartyBills}">
+                            <VerticalStackLayout Spacing="4">
+                                <Label Text="2. Select Bill for This Party *" FontSize="13" FontFamily="OpenSansSemibold" />
+                                <views:SearchablePickerView ItemsSource="{Binding DocPartyBills}"
+                                                            ItemDisplayProperty="LookupDisplay"
+                                                            SelectedItem="{Binding SelectedDocBill}"
+                                                            Title="Select bill..."
+                                                            SearchPlaceholder="Search bill no or branch..." />
+                            </VerticalStackLayout>
+
+                            <!-- Quick clickable bill cards (up to 8 bills for this party) -->
+                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding RecentDocPartyBills}" Spacing="6" IsVisible="{Binding HasDocPartyBills}">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="viewmodels:DocPartyBillRow">
+                                        <Border Padding="10" StrokeShape="RoundRectangle 8"
+                                                BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}">
+                                            <Border.GestureRecognizers>
+                                                <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type viewmodels:DataEntryViewModel}}, Path=SelectDocBillRowCommand}"
+                                                                      CommandParameter="{Binding .}" />
+                                            </Border.GestureRecognizers>
+                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                                <VerticalStackLayout Grid.Column="0" Spacing="2">
+                                                    <Label Text="{Binding Title}" FontSize="12" FontFamily="OpenSansSemibold" />
+                                                    <Label Text="{Binding Subtitle}" Style="{StaticResource CaptionText}" FontSize="11" />
+                                                </VerticalStackLayout>
+                                                <Label Grid.Column="1" Text="{Binding StatusText}" FontSize="11" FontFamily="OpenSansSemibold"
+                                                       VerticalOptions="Center"
+                                                       TextColor="{AppThemeBinding Light={StaticResource PendingText}, Dark={StaticResource PendingTextDark}}">
+                                                    <Label.Triggers>
+                                                        <DataTrigger TargetType="Label" Binding="{Binding IsCollected}" Value="True">
+                                                            <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}" />
+                                                        </DataTrigger>
+                                                    </Label.Triggers>
+                                                </Label>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+
+                            <!-- PO / GRN Entry Form -->
+                            <VerticalStackLayout Spacing="12" IsVisible="{Binding HasSelectedDocBill}">
+                                <Label Text="{Binding DocSelectedBillSummary}"
+                                       FontSize="12"
+                                       FontFamily="OpenSansSemibold"
+                                       TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+
+                                <Border Padding="10" StrokeShape="RoundRectangle 8"
+                                        BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                        <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
+                                            <Label Text="Stock Delivered to Party" FontSize="13" FontFamily="OpenSansSemibold" />
+                                            <Label Text="Saving GRN after delivery automatically marks Payment Status as Paid" Style="{StaticResource CaptionText}" FontSize="11" />
+                                        </VerticalStackLayout>
+                                        <Switch Grid.Column="1" IsToggled="{Binding DocIsDelivered}" VerticalOptions="Center" />
+                                    </Grid>
+                                </Border>
+
+                                <VerticalStackLayout Spacing="4">
+                                    <Label Text="{Binding DocPoLabel}" FontSize="13" FontFamily="OpenSansSemibold" />
+                                    <Entry Text="{Binding DocPoNumber}" Placeholder="Enter PO Number"
+                                           ClearButtonVisibility="WhileEditing"
+                                           BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                                </VerticalStackLayout>
+
+                                <VerticalStackLayout Spacing="4">
+                                    <Label Text="{Binding DocGrnLabel}" FontSize="13" FontFamily="OpenSansSemibold" />
+                                    <Entry Text="{Binding DocGrnNumber}" Placeholder="Enter GRN Number"
+                                           ClearButtonVisibility="WhileEditing"
+                                           BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                                </VerticalStackLayout>
+
+                                <VerticalStackLayout Spacing="4">
+                                    <Label Text="GRN Date" FontSize="13" FontFamily="OpenSansSemibold" />
+                                    <DatePicker Date="{Binding DocGrnDate}" Format="dd-MM-yyyy"
+                                                BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                                </VerticalStackLayout>
+
+                                <VerticalStackLayout Spacing="4">
+                                    <Label Text="GRN Amount (₹) (Optional)" FontSize="13" FontFamily="OpenSansSemibold" />
+                                    <Entry Text="{Binding DocGrnAmountText}" Keyboard="Numeric" Placeholder="Optional"
+                                           BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                                </VerticalStackLayout>
+
+                                <Button Text="Save PO / GRN Details"
+                                        Command="{Binding SaveDocEntryCommand}"
+                                        IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
+                                        FontFamily="OpenSansSemibold"
+                                        FontSize="15"
+                                        CornerRadius="8" />
+                            </VerticalStackLayout>
+                        </VerticalStackLayout>
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- ============================================================ -->
             <!-- FORM 1: RECORD NEW SALE                                      -->
             <!-- ============================================================ -->
-            <Frame IsVisible="{Binding IsSaleTab}" Padding="18" CornerRadius="12"
-                   BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
+            <Border IsVisible="{Binding IsSaleTab}" Padding="16" StrokeShape="RoundRectangle 12"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
                 <VerticalStackLayout Spacing="14">
                     <Label Text="Record New Sale" FontSize="18" FontFamily="OpenSansSemibold"
                            TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
@@ -163,21 +336,21 @@
                     <!-- Salesperson Dropdown -->
                     <VerticalStackLayout Spacing="4">
                         <Label Text="Salesperson (ID - Name) *" FontSize="13" FontFamily="OpenSansSemibold" />
-                        <Picker ItemsSource="{Binding Salespeople}"
-                                ItemDisplayBinding="{Binding DisplayWithId}"
-                                SelectedItem="{Binding SaleSelectedSalesperson}"
-                                Title="Select Salesperson..."
-                                BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                        <views:SearchablePickerView ItemsSource="{Binding Salespeople}"
+                                                    ItemDisplayProperty="DisplayWithId"
+                                                    SelectedItem="{Binding SaleSelectedSalesperson}"
+                                                    Title="Select Salesperson..."
+                                                    SearchPlaceholder="Search salesperson name or ID..." />
                     </VerticalStackLayout>
 
                     <!-- Party Dropdown -->
                     <VerticalStackLayout Spacing="4">
                         <Label Text="Party (ID - Name) *" FontSize="13" FontFamily="OpenSansSemibold" />
-                        <Picker ItemsSource="{Binding Parties}"
-                                ItemDisplayBinding="{Binding DisplayWithId}"
-                                SelectedItem="{Binding SaleSelectedParty}"
-                                Title="Select Party..."
-                                BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                        <views:SearchablePickerView ItemsSource="{Binding Parties}"
+                                                    ItemDisplayProperty="DisplayWithId"
+                                                    SelectedItem="{Binding SaleSelectedParty}"
+                                                    Title="Select Party..."
+                                                    SearchPlaceholder="Search party name or ID..." />
                     </VerticalStackLayout>
 
                     <!-- Net Sales Amount -->
@@ -190,18 +363,20 @@
                     <!-- Delivery Status Dropdown -->
                     <VerticalStackLayout Spacing="4">
                         <Label Text="Delivery Status" FontSize="13" FontFamily="OpenSansSemibold" />
-                        <Picker ItemsSource="{Binding DeliveryStatuses}"
-                                SelectedItem="{Binding SaleDeliveryStatus}"
-                                BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                        <views:SearchablePickerView ItemsSource="{Binding DeliveryStatuses}"
+                                                    SelectedItem="{Binding SaleDeliveryStatus}"
+                                                    Title="Delivery Status"
+                                                    SearchPlaceholder="Search delivery status..." />
                     </VerticalStackLayout>
 
                     <!-- GRN Required Dropdown & Numbers -->
                     <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
                         <VerticalStackLayout Grid.Column="0" Spacing="4">
                             <Label Text="GRN Required" FontSize="13" FontFamily="OpenSansSemibold" />
-                            <Picker ItemsSource="{Binding GrnRequiredOptions}"
-                                    SelectedItem="{Binding SaleGrnRequired}"
-                                    BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                            <views:SearchablePickerView ItemsSource="{Binding GrnRequiredOptions}"
+                                                        SelectedItem="{Binding SaleGrnRequired}"
+                                                        Title="GRN Required"
+                                                        SearchPlaceholder="Search option..." />
                         </VerticalStackLayout>
                         <VerticalStackLayout Grid.Column="1" Spacing="4">
                             <Label Text="GRN Number" FontSize="13" FontFamily="OpenSansSemibold" />
@@ -218,14 +393,16 @@
                     </VerticalStackLayout>
 
                     <!-- Payment Status Switch -->
-                    <Frame Padding="10"
-                           BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}"
-                           CornerRadius="8">
-                        <HorizontalStackLayout Spacing="10" VerticalOptions="Center">
-                            <Switch IsToggled="{Binding SaleIsPaid}" VerticalOptions="Center" />
-                            <Label Text="Payment Already Received (Mark as Paid)" VerticalOptions="Center" FontSize="13" FontFamily="OpenSansSemibold" />
-                        </HorizontalStackLayout>
-                    </Frame>
+                    <Border Padding="10"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}"
+                            StrokeShape="RoundRectangle 8">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                            <Switch Grid.Column="0" IsToggled="{Binding SaleIsPaid}" VerticalOptions="Center" />
+                            <Label Grid.Column="1" Text="Direct Payment Already Received (for Non-GRN bills)"
+                                   VerticalOptions="Center" LineBreakMode="WordWrap"
+                                   FontSize="13" FontFamily="OpenSansSemibold" />
+                        </Grid>
+                    </Border>
 
                     <VerticalStackLayout Spacing="10" IsVisible="{Binding SaleIsPaid}">
                         <VerticalStackLayout Spacing="4">
@@ -250,38 +427,51 @@
                     <!-- Save Button -->
                     <Button Text="Save Sale"
                             Command="{Binding SaveSaleCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
                             FontFamily="OpenSansSemibold"
                             FontSize="15"
                             CornerRadius="8"
                             Margin="0,10,0,0" />
                 </VerticalStackLayout>
-            </Frame>
+            </Border>
 
             <!-- ============================================================ -->
             <!-- FORM 2: PAYMENT STATUS OF SALE                               -->
             <!-- ============================================================ -->
-            <Frame IsVisible="{Binding IsPaymentTab}" Padding="18" CornerRadius="12"
-                   BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
+            <Border IsVisible="{Binding IsPaymentTab}" Padding="16" StrokeShape="RoundRectangle 12"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
                 <VerticalStackLayout Spacing="14">
-                    <Label Text="Update Bill Payment Status" FontSize="18" FontFamily="OpenSansSemibold"
+                    <Label Text="Direct Payment Status (Non-GRN Bills)" FontSize="18" FontFamily="OpenSansSemibold"
                            TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                    <Label Text="GRN status is the primary Payment Status. Use PO / GRN tab for GRN parties; use this tab for non-GRN / cash bills."
+                           Style="{StaticResource CaptionText}" />
 
                     <!-- Select Bill Dropdown -->
                     <VerticalStackLayout Spacing="4">
                         <Label Text="Select Bill / Sale *" FontSize="13" FontFamily="OpenSansSemibold" />
-                        <Picker ItemsSource="{Binding ExistingSales}"
-                                ItemDisplayBinding="{Binding LookupDisplay}"
-                                SelectedItem="{Binding PaymentSelectedSale}"
-                                Title="Choose a bill to update..."
-                                BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                        <views:SearchablePickerView ItemsSource="{Binding ExistingSales}"
+                                                    ItemDisplayProperty="LookupDisplay"
+                                                    SelectedItem="{Binding PaymentSelectedSale}"
+                                                    Title="Choose a bill to update..."
+                                                    SearchPlaceholder="Search bill number or party..." />
                     </VerticalStackLayout>
+
+                    <Border Padding="10" StrokeShape="RoundRectangle 8"
+                            IsVisible="{Binding HasPaymentSelectedSale}"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}">
+                        <Label Text="{Binding PaymentSelectedSaleStatusCaption}"
+                               FontSize="12"
+                               FontFamily="OpenSansSemibold"
+                               TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                    </Border>
 
                     <!-- Payment Status Dropdown -->
                     <VerticalStackLayout Spacing="4">
                         <Label Text="Payment Status *" FontSize="13" FontFamily="OpenSansSemibold" />
-                        <Picker ItemsSource="{Binding PaymentStatuses}"
-                                SelectedItem="{Binding PaymentSelectedStatus}"
-                                BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                        <views:SearchablePickerView ItemsSource="{Binding PaymentStatuses}"
+                                                    SelectedItem="{Binding PaymentSelectedStatus}"
+                                                    Title="Select Payment Status"
+                                                    SearchPlaceholder="Search payment status..." />
                     </VerticalStackLayout>
 
                     <!-- Payment Date -->
@@ -301,18 +491,19 @@
                     <!-- Save Button -->
                     <Button Text="Update Payment Status"
                             Command="{Binding SavePaymentStatusCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
                             FontFamily="OpenSansSemibold"
                             FontSize="15"
                             CornerRadius="8"
                             Margin="0,10,0,0" />
                 </VerticalStackLayout>
-            </Frame>
+            </Border>
 
             <!-- ============================================================ -->
             <!-- FORM 3: RECORD RETURN                                        -->
             <!-- ============================================================ -->
-            <Frame IsVisible="{Binding IsReturnTab}" Padding="18" CornerRadius="12"
-                   BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
+            <Border IsVisible="{Binding IsReturnTab}" Padding="16" StrokeShape="RoundRectangle 12"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
                 <VerticalStackLayout Spacing="14">
                     <Label Text="Record New Return" FontSize="18" FontFamily="OpenSansSemibold"
                            TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
@@ -334,21 +525,21 @@
                     <!-- Salesperson Dropdown -->
                     <VerticalStackLayout Spacing="4">
                         <Label Text="Salesperson (ID - Name) *" FontSize="13" FontFamily="OpenSansSemibold" />
-                        <Picker ItemsSource="{Binding Salespeople}"
-                                ItemDisplayBinding="{Binding DisplayWithId}"
-                                SelectedItem="{Binding ReturnSelectedSalesperson}"
-                                Title="Select Salesperson..."
-                                BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                        <views:SearchablePickerView ItemsSource="{Binding Salespeople}"
+                                                    ItemDisplayProperty="DisplayWithId"
+                                                    SelectedItem="{Binding ReturnSelectedSalesperson}"
+                                                    Title="Select Salesperson..."
+                                                    SearchPlaceholder="Search salesperson name or ID..." />
                     </VerticalStackLayout>
 
                     <!-- Party Dropdown -->
                     <VerticalStackLayout Spacing="4">
                         <Label Text="Party (ID - Name) *" FontSize="13" FontFamily="OpenSansSemibold" />
-                        <Picker ItemsSource="{Binding Parties}"
-                                ItemDisplayBinding="{Binding DisplayWithId}"
-                                SelectedItem="{Binding ReturnSelectedParty}"
-                                Title="Select Party..."
-                                BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                        <views:SearchablePickerView ItemsSource="{Binding Parties}"
+                                                    ItemDisplayProperty="DisplayWithId"
+                                                    SelectedItem="{Binding ReturnSelectedParty}"
+                                                    Title="Select Party..."
+                                                    SearchPlaceholder="Search party name or ID..." />
                     </VerticalStackLayout>
 
                     <!-- Net Return Amount -->
@@ -361,26 +552,28 @@
                     <!-- Reason Dropdown -->
                     <VerticalStackLayout Spacing="4">
                         <Label Text="Reason for Return *" FontSize="13" FontFamily="OpenSansSemibold" />
-                        <Picker ItemsSource="{Binding ReturnReasons}"
-                                SelectedItem="{Binding ReturnSelectedReason}"
-                                BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                        <views:SearchablePickerView ItemsSource="{Binding ReturnReasons}"
+                                                    SelectedItem="{Binding ReturnSelectedReason}"
+                                                    Title="Select Reason..."
+                                                    SearchPlaceholder="Search return reason..." />
                     </VerticalStackLayout>
 
                     <!-- Save Button -->
                     <Button Text="Save Return"
                             Command="{Binding SaveReturnCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
                             FontFamily="OpenSansSemibold"
                             FontSize="15"
                             CornerRadius="8"
                             Margin="0,10,0,0" />
                 </VerticalStackLayout>
-            </Frame>
+            </Border>
 
             <!-- ============================================================ -->
             <!-- FORM 4: RECORD AMENDMENT                                     -->
             <!-- ============================================================ -->
-            <Frame IsVisible="{Binding IsAmendmentTab}" Padding="18" CornerRadius="12"
-                   BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
+            <Border IsVisible="{Binding IsAmendmentTab}" Padding="16" StrokeShape="RoundRectangle 12"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
                 <VerticalStackLayout Spacing="14">
                     <Label Text="Record Bill Amendment" FontSize="18" FontFamily="OpenSansSemibold"
                            TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
@@ -402,11 +595,11 @@
                     <!-- Party Dropdown -->
                     <VerticalStackLayout Spacing="4">
                         <Label Text="Party (ID - Name) *" FontSize="13" FontFamily="OpenSansSemibold" />
-                        <Picker ItemsSource="{Binding Parties}"
-                                ItemDisplayBinding="{Binding DisplayWithId}"
-                                SelectedItem="{Binding AmendmentSelectedParty}"
-                                Title="Select Party..."
-                                BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                        <views:SearchablePickerView ItemsSource="{Binding Parties}"
+                                                    ItemDisplayProperty="DisplayWithId"
+                                                    SelectedItem="{Binding AmendmentSelectedParty}"
+                                                    Title="Select Party..."
+                                                    SearchPlaceholder="Search party name or ID..." />
                     </VerticalStackLayout>
 
                     <!-- Net Sales Amount -->
@@ -426,18 +619,19 @@
                     <!-- Save Button -->
                     <Button Text="Save Amendment"
                             Command="{Binding SaveAmendmentCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
                             FontFamily="OpenSansSemibold"
                             FontSize="15"
                             CornerRadius="8"
                             Margin="0,10,0,0" />
                 </VerticalStackLayout>
-            </Frame>
+            </Border>
 
             <!-- ============================================================ -->
             <!-- FORM 5: REGISTER NEW SALESMAN                                -->
             <!-- ============================================================ -->
-            <Frame IsVisible="{Binding IsSalesmanTab}" Padding="18" CornerRadius="12"
-                   BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
+            <Border IsVisible="{Binding ShowSalesmanTab}" Padding="16" StrokeShape="RoundRectangle 12"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
                 <VerticalStackLayout Spacing="14">
                     <Label Text="Register New Salesperson" FontSize="18" FontFamily="OpenSansSemibold"
                            TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
@@ -463,31 +657,35 @@
                                BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
                     </VerticalStackLayout>
 
-                    <!-- Admin Only Switch -->
-                    <Frame Padding="10"
-                           BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}"
-                           CornerRadius="8">
-                        <HorizontalStackLayout Spacing="10" VerticalOptions="Center">
-                            <Switch IsToggled="{Binding SalesmanIsAdminOnly}" VerticalOptions="Center" />
-                            <Label Text="Admin Only Account" VerticalOptions="Center" FontSize="13" FontFamily="OpenSansSemibold" />
-                        </HorizontalStackLayout>
-                    </Frame>
+                    <!-- Admin Only Switch (Admin only) -->
+                    <Border Padding="10"
+                            IsVisible="{Binding IsAdmin}"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}"
+                            StrokeShape="RoundRectangle 8">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                            <Switch Grid.Column="0" IsToggled="{Binding SalesmanIsAdminOnly}" VerticalOptions="Center" />
+                            <Label Grid.Column="1" Text="Admin Only Account"
+                                   VerticalOptions="Center" LineBreakMode="WordWrap"
+                                   FontSize="13" FontFamily="OpenSansSemibold" />
+                        </Grid>
+                    </Border>
 
                     <!-- Save Button -->
                     <Button Text="Register Salesperson"
                             Command="{Binding SaveSalesmanCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
                             FontFamily="OpenSansSemibold"
                             FontSize="15"
                             CornerRadius="8"
                             Margin="0,10,0,0" />
                 </VerticalStackLayout>
-            </Frame>
+            </Border>
 
             <!-- ============================================================ -->
             <!-- FORM 6: REGISTER NEW PARTY                                   -->
             <!-- ============================================================ -->
-            <Frame IsVisible="{Binding IsPartyTab}" Padding="18" CornerRadius="12"
-                   BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
+            <Border IsVisible="{Binding IsPartyTab}" Padding="16" StrokeShape="RoundRectangle 12"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
                 <VerticalStackLayout Spacing="14">
                     <Label Text="Register New Party" FontSize="18" FontFamily="OpenSansSemibold"
                            TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
@@ -500,14 +698,15 @@
                     </VerticalStackLayout>
 
                     <!-- Auto-Generated Party ID Preview -->
-                    <Frame BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}"
-                           Padding="12" CornerRadius="8">
-                        <HorizontalStackLayout Spacing="8">
-                            <Label Text="Generated Party ID:" FontSize="13" FontFamily="OpenSansSemibold" />
-                            <Label Text="{Binding PreviewPartyId}" FontSize="13" FontFamily="OpenSansSemibold"
+                    <Border BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}"
+                            Padding="12" StrokeShape="RoundRectangle 8">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                            <Label Grid.Column="0" Text="Generated Party ID:" FontSize="13" FontFamily="OpenSansSemibold" VerticalOptions="Center" />
+                            <Label Grid.Column="1" Text="{Binding PreviewPartyId}" FontSize="13" FontFamily="OpenSansSemibold"
+                                   LineBreakMode="TailTruncation" MaxLines="1" VerticalOptions="Center"
                                    TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
-                        </HorizontalStackLayout>
-                    </Frame>
+                        </Grid>
+                    </Border>
 
                     <!-- Custom Party ID (Optional) -->
                     <VerticalStackLayout Spacing="4">
@@ -519,12 +718,13 @@
                     <!-- Save Button -->
                     <Button Text="Register Party"
                             Command="{Binding SavePartyCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
                             FontFamily="OpenSansSemibold"
                             FontSize="15"
                             CornerRadius="8"
                             Margin="0,10,0,0" />
                 </VerticalStackLayout>
-            </Frame>
+            </Border>
 
         </VerticalStackLayout>
     </ScrollView>

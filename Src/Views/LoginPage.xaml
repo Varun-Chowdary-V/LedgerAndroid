@@ -3,20 +3,21 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:views="clr-namespace:LedgerAndroid.Src.Views"
              x:Class="LedgerAndroid.Src.Views.LoginPage"
+             Shell.FlyoutBehavior="Disabled"
              Title="Sign In">
 
     <ScrollView>
-        <VerticalStackLayout x:Name="LoginContent" Padding="30" Spacing="20" VerticalOptions="Center">
+        <VerticalStackLayout x:Name="LoginContent" Padding="20" Spacing="16" VerticalOptions="Center" MaximumWidthRequest="440" HorizontalOptions="Fill">
 
             <Image x:Name="BrandLogoImage"
                    Source="app_logo.png"
-                   HeightRequest="96"
-                   WidthRequest="96"
+                   HeightRequest="90"
+                   WidthRequest="90"
                    HorizontalOptions="Center" />
 
             <Label Text="Sri Indira Marketing"
                    Style="{StaticResource Headline}"
-                   FontSize="26"
+                   FontSize="24"
                    TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
 
             <Label Text="Sales &amp; Collections Ledger"
@@ -24,35 +25,88 @@
                    FontSize="15"
                    HorizontalOptions="Center" />
 
-            <Border Padding="20">
-                <VerticalStackLayout Spacing="15">
+            <Border Padding="18">
+                <VerticalStackLayout Spacing="14">
 
                     <Label Text="Username" Style="{StaticResource CardTitle}"
                            TextColor="{AppThemeBinding Light={StaticResource MidnightBlue}, Dark={StaticResource White}}" />
-                    <Entry Text="{Binding Username}"
-                           Placeholder="Enter username"
+                    <Entry x:Name="UsernameEntry"
+                           Text="{Binding Username}"
+                           Placeholder="Enter username (e.g. SMN00001)"
+                           ReturnType="Next"
+                           Completed="OnUsernameCompleted"
                            BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}"
                            ClearButtonVisibility="WhileEditing" />
 
                     <Label Text="Password" Style="{StaticResource CardTitle}"
                            TextColor="{AppThemeBinding Light={StaticResource MidnightBlue}, Dark={StaticResource White}}" />
-                    <Entry Text="{Binding Password}"
-                           Placeholder="Enter password"
-                           BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}"
-                           IsPassword="True" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <Entry x:Name="PasswordEntry"
+                               Grid.Column="0"
+                               Text="{Binding Password}"
+                               Placeholder="{Binding PasswordPlaceholder}"
+                               ReturnType="Done"
+                               ReturnCommand="{Binding LoginCommand}"
+                               BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}"
+                               IsPassword="{Binding HidePassword}" />
+                        <Button Grid.Column="1"
+                                Text="{Binding PasswordToggleLabel}"
+                                Command="{Binding TogglePasswordCommand}"
+                                IsVisible="{Binding CanShowPasswordToggle}"
+                                FontSize="12"
+                                MinimumWidthRequest="0"
+                                Padding="12,8"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
+                                TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
+                    </Grid>
+
+                    <Label Text="Saved password stored securely (hidden unless typed)"
+                           IsVisible="{Binding HasSavedPasswordForUser}"
+                           Style="{StaticResource CaptionText}"
+                           FontSize="11" />
+
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                        <CheckBox Grid.Column="0" IsChecked="{Binding RememberPassword}" VerticalOptions="Center" />
+                        <Label Grid.Column="1" Text="Save Password"
+                               VerticalOptions="Center"
+                               FontSize="13"
+                               FontFamily="OpenSansSemibold">
+                            <Label.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnRememberPasswordTapped" />
+                            </Label.GestureRecognizers>
+                        </Label>
+                    </Grid>
 
                     <Button Text="Sign In"
                             Command="{Binding LoginCommand}"
                             HeightRequest="50"
-                            IsEnabled="True"
-                            Margin="0,10,0,0" />
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
+                            Margin="0,4,0,0" />
+
+                    <Button Text="Sign in with Phone Lock"
+                            Command="{Binding UnlockWithPhoneLockCommand}"
+                            IsVisible="{Binding CanUsePhoneLock}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
+                            HeightRequest="46"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}"
+                            TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+
+                    <Button Text="Forgot Password?"
+                            Command="{Binding ForgotPasswordCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
+                            FontSize="13"
+                            Padding="6,4"
+                            MinimumHeightRequest="36"
+                            HorizontalOptions="Center"
+                            BackgroundColor="{StaticResource Transparent}"
+                            TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
 
                     <views:LoadingBarView IsLoading="{Binding IsBusy}"
                                           LoadingText="Signing in..." />
 
                     <Label Text="{Binding ErrorMessage}"
                            TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
-                           HorizontalOptions="Center"
+                           HorizontalTextAlignment="Center"
                            IsVisible="{Binding ErrorMessage, Converter={StaticResource StringIsNotNullOrEmptyConverter}}" />
 
                 </VerticalStackLayout>

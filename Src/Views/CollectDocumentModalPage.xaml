@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:views="clr-namespace:LedgerAndroid.Src.Views"
+             x:Class="LedgerAndroid.Src.Views.CollectDocumentModalPage"
+             Shell.FlyoutBehavior="Disabled"
+             Title="PO / GRN Entry">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="18" Spacing="14">
+
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <Label Grid.Column="0"
+                       Text="PO &amp; GRN Collection"
+                       Style="{StaticResource PageTitle}"
+                       VerticalOptions="Center" />
+                <Button Grid.Column="1"
+                        Text="Close"
+                        Clicked="OnCancelClicked"
+                        FontSize="12"
+                        MinimumWidthRequest="0"
+                        Padding="12,8"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
+                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
+            </Grid>
+
+            <Border Padding="14" StrokeShape="RoundRectangle 10"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}"
+                    Stroke="{AppThemeBinding Light={StaticResource CardBorder}, Dark={StaticResource CardBorderDark}}">
+                <VerticalStackLayout Spacing="4">
+                    <Label x:Name="PartyLabel" Style="{StaticResource CardTitle}" FontSize="15" LineBreakMode="WordWrap" />
+                    <Label x:Name="BillInfoLabel" Style="{StaticResource CaptionText}" FontSize="12" />
+                    <Label x:Name="RequirementLabel" FontSize="12" FontFamily="OpenSansSemibold"
+                           TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Border x:Name="ErrorBanner"
+                    IsVisible="False"
+                    Padding="12"
+                    StrokeShape="RoundRectangle 8"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource DangerContainer}, Dark={StaticResource DangerContainerDark}}"
+                    Stroke="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}">
+                <Label x:Name="ErrorLabel"
+                       TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
+                       FontSize="13"
+                       FontFamily="OpenSansSemibold" />
+            </Border>
+
+            <Border Padding="14" StrokeShape="RoundRectangle 12">
+                <VerticalStackLayout Spacing="12">
+
+                    <Border Padding="10" StrokeShape="RoundRectangle 8"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                            <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
+                                <Label Text="Stock Delivered to Party" FontSize="14" FontFamily="OpenSansSemibold" />
+                                <Label Text="Saving GRN collected after delivery also marks Payment Status as Paid"
+                                       Style="{StaticResource CaptionText}" FontSize="11" LineBreakMode="WordWrap" />
+                            </VerticalStackLayout>
+                            <Switch x:Name="DeliveredSwitch" Grid.Column="1" VerticalOptions="Center" />
+                        </Grid>
+                    </Border>
+
+                    <VerticalStackLayout x:Name="PoSection" Spacing="4">
+                        <Label x:Name="PoTitleLabel" Text="PO Number" Style="{StaticResource CardTitle}" />
+                        <Entry x:Name="PoEntry"
+                               Placeholder="Enter Purchase Order (PO) number"
+                               BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}"
+                               ClearButtonVisibility="WhileEditing" />
+                    </VerticalStackLayout>
+
+                    <VerticalStackLayout Spacing="4">
+                        <Label x:Name="GrnTitleLabel" Text="GRN Number *" Style="{StaticResource CardTitle}" />
+                        <Entry x:Name="GrnEntry"
+                               Placeholder="Enter Goods Receipt Note (GRN) number"
+                               BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}"
+                               ClearButtonVisibility="WhileEditing" />
+                    </VerticalStackLayout>
+
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="GRN Date" Style="{StaticResource CardTitle}" />
+                        <DatePicker x:Name="GrnDatePicker"
+                                    Format="dd-MM-yyyy"
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                    </VerticalStackLayout>
+
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="GRN Amount (₹) (Optional)" Style="{StaticResource CardTitle}" />
+                        <Entry x:Name="GrnAmountEntry"
+                               Keyboard="Numeric"
+                               Placeholder="Leave blank or enter GRN amount"
+                               BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                    </VerticalStackLayout>
+
+                    <views:LoadingBarView x:Name="SavingBar" IsLoading="False" LoadingText="Saving PO / GRN..." />
+
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="10" Margin="0,4,0,0">
+                        <Button Grid.Column="0"
+                                Text="Save PO / GRN"
+                                Clicked="OnSaveClicked"
+                                MinimumWidthRequest="0"
+                                VerticalOptions="Fill" />
+                        <Button Grid.Column="1"
+                                Text="Cancel"
+                                Clicked="OnCancelClicked"
+                                MinimumWidthRequest="0"
+                                VerticalOptions="Fill"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
+                                TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
+                    </Grid>
+                </VerticalStackLayout>
+            </Border>
+
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

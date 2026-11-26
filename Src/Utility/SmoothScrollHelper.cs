@@ -42,7 +42,6 @@ public static class SmoothScrollHelper
             var recycler = handler.PlatformView;
             recycler.OverScrollMode = OverScrollMode.Never;
             recycler.NestedScrollingEnabled = false;
-            recycler.HasFixedSize = true;
             recycler.SetItemViewCacheSize(12);
 
             if (!AttachedListeners.TryGetValue(recycler, out _))
@@ -54,6 +53,18 @@ public static class SmoothScrollHelper
             }
         });
 #endif
+    }
+
+    public static async Task AnimateEntranceAsync(VisualElement? target)
+    {
+        if (target == null)
+            return;
+
+        target.Opacity = 0;
+        target.TranslationY = 12;
+        await Task.WhenAll(
+            target.FadeToAsync(1.0, 240, Easing.CubicOut),
+            target.TranslateToAsync(0, 0, 240, Easing.CubicOut));
     }
 
     public static void SmoothScrollCarouselTo(CollectionView carousel, int index)

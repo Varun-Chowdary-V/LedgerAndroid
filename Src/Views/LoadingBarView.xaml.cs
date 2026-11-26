@@ -35,7 +35,14 @@ public partial class LoadingBarView : ContentView
     public LoadingBarView()
     {
         InitializeComponent();
+        Loaded += OnLoaded;
         Unloaded += OnUnloaded;
+    }
+
+    private void OnLoaded(object? sender, EventArgs e)
+    {
+        if (IsLoading)
+            StartLoopAnimations();
     }
 
     private static void OnLoadingTextChanged(BindableObject bindable, object oldValue, object newValue)
@@ -96,8 +103,10 @@ public partial class LoadingBarView : ContentView
 
         var pulse = new Animation
         {
-            { 0.0, 0.5, new Animation(v => PulseDot.Opacity = v, 0.35, 1.0, Easing.SinInOut) },
-            { 0.5, 1.0, new Animation(v => PulseDot.Opacity = v, 1.0, 0.35, Easing.SinInOut) }
+            { 0.0, 0.5, new Animation(v => PulseDot.Opacity = v, 0.3, 1.0, Easing.SinInOut) },
+            { 0.5, 1.0, new Animation(v => PulseDot.Opacity = v, 1.0, 0.3, Easing.SinInOut) },
+            { 0.0, 0.5, new Animation(v => PulseDot.Scale = v, 0.85, 1.25, Easing.SinInOut) },
+            { 0.5, 1.0, new Animation(v => PulseDot.Scale = v, 1.25, 0.85, Easing.SinInOut) }
         };
         pulse.Commit(this, PulseAnimationKey, length: 900, repeat: () => _isAnimating && IsLoading);
     }
@@ -109,6 +118,7 @@ public partial class LoadingBarView : ContentView
         this.AbortAnimation(PulseAnimationKey);
         IndicatorBar.TranslationX = 0;
         PulseDot.Opacity = 1.0;
+        PulseDot.Scale = 1.0;
     }
 
     private void OnUnloaded(object? sender, EventArgs e)

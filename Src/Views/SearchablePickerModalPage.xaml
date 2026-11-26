@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:views="clr-namespace:LedgerAndroid.Src.Views"
+             x:Class="LedgerAndroid.Src.Views.SearchablePickerModalPage"
+             Title="Select Option">
+
+    <Grid RowDefinitions="Auto,Auto,Auto,*" Padding="16" RowSpacing="12">
+
+        <!-- Header -->
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <Label x:Name="TitleLabel"
+                   Grid.Column="0"
+                   Text="Select Option"
+                   Style="{StaticResource PageTitle}"
+                   FontSize="20"
+                   LineBreakMode="TailTruncation"
+                   MaxLines="1"
+                   VerticalOptions="Center" />
+            <Button Grid.Column="1"
+                    Text="Close"
+                    Clicked="OnCloseClicked"
+                    FontSize="12"
+                    MinimumWidthRequest="0"
+                    Padding="12,8"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
+                    TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
+        </Grid>
+
+        <!-- Search input -->
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <Entry x:Name="SearchEntry"
+                   Grid.Column="0"
+                   Placeholder="Type to search..."
+                   TextChanged="OnSearchTextChanged"
+                   ClearButtonVisibility="WhileEditing"
+                   BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+            <Button x:Name="ClearButton"
+                    Grid.Column="1"
+                    Text="Clear"
+                    Clicked="OnClearClicked"
+                    IsVisible="False"
+                    FontSize="12"
+                    MinimumWidthRequest="0"
+                    Padding="12,8"
+                    VerticalOptions="Center"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
+                    TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
+        </Grid>
+
+        <!-- Match count -->
+        <Label x:Name="CountLabel"
+               Grid.Row="2"
+               Style="{StaticResource CaptionText}"
+               LineBreakMode="TailTruncation"
+               MaxLines="1" />
+
+        <!-- Options list -->
+        <Grid Grid.Row="3">
+            <CollectionView x:Name="OptionsCollection"
+                            ItemsSource="{Binding FilteredOptions}"
+                            SelectionMode="None">
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="views:PickerOptionRow">
+                        <Border Padding="14,12"
+                                Margin="0,4"
+                                StrokeShape="RoundRectangle 10"
+                                StrokeThickness="1"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}"
+                                Stroke="{AppThemeBinding Light={StaticResource CardBorder}, Dark={StaticResource CardBorderDark}}">
+                            <Border.Triggers>
+                                <DataTrigger TargetType="Border" Binding="{Binding IsSelected}" Value="True">
+                                    <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                                    <Setter Property="StrokeThickness" Value="2" />
+                                </DataTrigger>
+                            </Border.Triggers>
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnOptionTapped" CommandParameter="{Binding .}" />
+                            </Border.GestureRecognizers>
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                <Label Grid.Column="0"
+                                       Text="{Binding DisplayText}"
+                                       FontSize="14"
+                                       FontFamily="OpenSansRegular"
+                                       LineBreakMode="WordWrap"
+                                       VerticalOptions="Center" />
+                                <Label Grid.Column="1"
+                                       Text="✓"
+                                       IsVisible="{Binding IsSelected}"
+                                       FontSize="16"
+                                       FontFamily="OpenSansSemibold"
+                                       VerticalOptions="Center"
+                                       TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+
+            <Label x:Name="EmptyLabel"
+                   Text="No matching options found"
+                   IsVisible="False"
+                   HorizontalTextAlignment="Center"
+                   VerticalOptions="Center"
+                   Style="{StaticResource CaptionText}"
+                   FontSize="14" />
+        </Grid>
+
+    </Grid>
+</ContentPage>

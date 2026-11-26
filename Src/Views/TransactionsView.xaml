@@ -6,7 +6,7 @@
              x:Class="LedgerAndroid.Src.Views.TransactionsView">
 
     <!-- BindingContext must be a TransactionsList: <views:TransactionsView BindingContext="{Binding Transactions}" /> -->
-    <Frame Padding="15" CornerRadius="10">
+    <Border Padding="14" StrokeShape="RoundRectangle 10">
         <VerticalStackLayout Spacing="10">
             <Label Text="Transactions" Style="{StaticResource SectionTitle}" FontSize="16" />
 
@@ -15,7 +15,8 @@
                 <!-- Row 1: Sales / Payment Status filters -->
                 <Grid ColumnDefinitions="*,*,*" ColumnSpacing="6">
                     <Button Grid.Column="0" Text="All Sales" Command="{Binding SelectSalesCommand}"
-                            FontSize="11" Padding="2" CornerRadius="8"
+                            FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="40" Padding="6,6" CornerRadius="8"
+                            VerticalOptions="Fill"
                             BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
                             TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
                         <Button.Triggers>
@@ -25,8 +26,9 @@
                             </DataTrigger>
                         </Button.Triggers>
                     </Button>
-                    <Button Grid.Column="1" Text="Paid" Command="{Binding SelectPaidCommand}"
-                            FontSize="11" Padding="2" CornerRadius="8"
+                    <Button Grid.Column="1" Text="Paid (GRN)" Command="{Binding SelectPaidCommand}"
+                            FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="40" Padding="6,6" CornerRadius="8"
+                            VerticalOptions="Fill"
                             BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
                             TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
                         <Button.Triggers>
@@ -36,8 +38,9 @@
                             </DataTrigger>
                         </Button.Triggers>
                     </Button>
-                    <Button Grid.Column="2" Text="Not Recorded" Command="{Binding SelectNotRecordedCommand}"
-                            FontSize="11" Padding="2" CornerRadius="8"
+                    <Button Grid.Column="2" Text="Pending (No GRN)" Command="{Binding SelectNotRecordedCommand}"
+                            FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="40" Padding="6,6" CornerRadius="8"
+                            VerticalOptions="Fill"
                             BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
                             TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
                         <Button.Triggers>
@@ -52,7 +55,8 @@
                 <!-- Row 2: Returns and Amendments -->
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
                     <Button Grid.Column="0" Text="Returns" Command="{Binding SelectReturnsCommand}"
-                            FontSize="11" Padding="2" CornerRadius="8"
+                            FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="40" Padding="6,6" CornerRadius="8"
+                            VerticalOptions="Fill"
                             BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
                             TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
                         <Button.Triggers>
@@ -63,7 +67,8 @@
                         </Button.Triggers>
                     </Button>
                     <Button Grid.Column="1" Text="Amendments" Command="{Binding SelectAmendmentsCommand}"
-                            FontSize="11" Padding="2" CornerRadius="8"
+                            FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="40" Padding="6,6" CornerRadius="8"
+                            VerticalOptions="Fill"
                             BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
                             TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
                         <Button.Triggers>
@@ -76,10 +81,42 @@
                 </Grid>
             </VerticalStackLayout>
 
-            <Label Text="{Binding Summary}" Style="{StaticResource CaptionText}" />
+            <Label Text="{Binding Summary}" Style="{StaticResource CaptionText}" LineBreakMode="TailTruncation" MaxLines="1" />
 
-            <views:LoadingBarView IsLoading="{Binding IsLoading}"
-                                  LoadingText="Loading..." />
+            <!-- Search box across transactions -->
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <Entry Grid.Column="0"
+                       Text="{Binding SearchText}"
+                       Placeholder="Search party, bill no, ID, or salesman..."
+                       ClearButtonVisibility="WhileEditing"
+                       BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                <Button Grid.Column="1"
+                        Text="Clear"
+                        Command="{Binding ClearSearchCommand}"
+                        IsVisible="{Binding HasSearchText}"
+                        FontSize="12"
+                        MinimumWidthRequest="0"
+                        Padding="12,8"
+                        VerticalOptions="Center"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
+                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
+            </Grid>
+
+            <Border Padding="10,8"
+                    StrokeShape="RoundRectangle 8"
+                    StrokeThickness="1"
+                    IsVisible="{Binding ShowSearchHint}"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}"
+                    Stroke="{AppThemeBinding Light={StaticResource CardBorder}, Dark={StaticResource CardBorderDark}}">
+                <Label Text="{Binding SearchHintText}"
+                       Style="{StaticResource CaptionText}"
+                       FontSize="12"
+                       LineBreakMode="WordWrap"
+                       TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+            </Border>
+
+            <views:LoadingBarView IsLoading="{Binding IsLoadingInitialPage}"
+                                  LoadingText="Loading transactions..." />
 
             <Label Text="{Binding Error}"
                    TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
@@ -98,14 +135,14 @@
                                      Color="{AppThemeBinding Light={StaticResource CardBorder}, Dark={StaticResource CardBorderDark}}" />
                             <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Padding="0,4">
                                 <VerticalStackLayout Grid.Column="0" Spacing="2">
-                                    <Label Text="{Binding Title}" FontFamily="OpenSansSemibold" FontSize="14" LineBreakMode="TailTruncation" />
-                                    <Label Text="{Binding Subtitle}" Style="{StaticResource CaptionText}" />
-                                    <Label Text="{Binding Detail}" FontSize="11"
+                                    <Label Text="{Binding Title}" FontFamily="OpenSansSemibold" FontSize="14" LineBreakMode="TailTruncation" MaxLines="2" />
+                                    <Label Text="{Binding Subtitle}" Style="{StaticResource CaptionText}" LineBreakMode="TailTruncation" MaxLines="1" />
+                                    <Label Text="{Binding Detail}" FontSize="11" LineBreakMode="TailTruncation" MaxLines="2"
                                            TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}"
                                            IsVisible="{Binding HasDetail}" />
                                 </VerticalStackLayout>
                                 <Label Grid.Column="1" Text="{Binding AmountDisplay}"
-                                       FontFamily="OpenSansSemibold" FontSize="14"
+                                       FontFamily="OpenSansSemibold" FontSize="14" MaxLines="1"
                                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
                                        VerticalOptions="Center" HorizontalTextAlignment="End">
                                     <Label.Triggers>
@@ -124,22 +161,27 @@
                 </BindableLayout.ItemTemplate>
             </VerticalStackLayout>
 
-            <Label Text="No data"
+            <Label Text="{Binding EmptyText}"
                    FontSize="13"
                    TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}"
                    HorizontalTextAlignment="Center" Margin="0,10,0,0"
                    IsVisible="{Binding IsEmpty}" />
 
+            <!-- Inline loading animation when loading next page -->
+            <views:LoadingBarView IsLoading="{Binding IsLoadingMore}"
+                                  LoadingText="Loading next 10 transactions..." />
+
             <!-- Paging footer -->
-            <Button Text="Load More"
+            <Button Text="{Binding LoadMoreText}"
                     Command="{Binding LoadMoreCommand}"
                     IsVisible="{Binding HasMore}"
-                    FontSize="12" Padding="6" CornerRadius="8"
+                    IsEnabled="{Binding IsLoading, Converter={StaticResource InverseBoolConverter}}"
+                    FontSize="12" Padding="10,8" CornerRadius="8"
                     BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
                     TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"
                     Margin="0,8,0,0" />
 
         </VerticalStackLayout>
-    </Frame>
+    </Border>
 
 </ContentView>

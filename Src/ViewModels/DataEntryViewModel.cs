@@ -6,19 +6,57 @@ using LedgerAndroid.Src.Utility;
 
 namespace LedgerAndroid.Src.ViewModels;
 
-public sealed class DataEntryViewModel : BaseViewModel
+public sealed record DocPartyBillRow(
+    SaleDocumentTrackingItem TrackingItem,
+    string Title,
+    string Subtitle,
+    string StatusText,
+    bool IsSelected,
+    bool IsCollected)
 {
+    public string LookupDisplay => $"{TrackingItem.SaleItem.BillRefNo} · {TrackingItem.SaleItem.BillDate:dd MMM yyyy} · {CurrencyFormatter.Format(TrackingItem.SaleItem.NetSales)} [{StatusText}]";
+}
+
+public sealed class DataEntryViewModel : BaseViewModel, IQueryAttributable
+{
+    public const string InitialTabQueryKey = "InitialTab";
+    public const string InitialPartyNameQueryKey = "PartyName";
+    public const int PoGrnTabIndex = 6;
+
     private readonly ISalesService _salesService;
     private readonly IAliasService _aliasService;
+    private readonly IAuthService _authService;
+    private readonly ISessionService _sessionService;
 
     private int _selectedTab = 0;
+    private bool _hasExplicitTabRequest;
+    private string? _pendingPartyQueryName;
+    private string? _currentSalespersonId;
+    private bool _isAdmin;
     private string? _successMessage;
     private string? _errorMessage;
+
+    public bool IsAdmin
+    {
+        get => _isAdmin;
+        private set
+        {
+            if (SetProperty(ref _isAdmin, value))
+            {
+                OnPropertyChanged(nameof(ShowSalesmanTab));
+                if (!value && SelectedTab == 4)
+                    SelectedTab = PoGrnTabIndex;
+            }
+        }
+    }
 
     // Dropdown collections
     public ObservableCollection<Salesperson> Salespeople { get; } = new();
     public ObservableCollection<Party> Parties { get; } = new();
     public ObservableCollection<Sale> ExistingSales { get; } = new();
+    public ObservableCollection<Party> QuickPendingParties { get; } = new();
+    public ObservableCollection<DocPartyBillRow> DocPartyBills { get; } = new();
+    public ObservableCollection<DocPartyBillRow> RecentDocPartyBills { get; } = new();
 
     public IReadOnlyList<DeliveryStatus> DeliveryStatuses { get; } = new[]
     {
@@ -59,6 +97,11 @@ public sealed class DataEntryViewModel : BaseViewModel
         get => _selectedTab;
         set
         {
+            if (value == 4 && !IsAdmin)
+            {
+                value = 0;
+            }
+
             if (SetProperty(ref _selectedTab, value))
             {
                 OnPropertyChanged(nameof(IsSaleTab));
@@ -66,7 +109,9 @@ public sealed class DataEntryViewModel : BaseViewModel
                 OnPropertyChanged(nameof(IsReturnTab));
                 OnPropertyChanged(nameof(IsAmendmentTab));
                 OnPropertyChanged(nameof(IsSalesmanTab));
+                OnPropertyChanged(nameof(ShowSalesmanTab));
                 OnPropertyChanged(nameof(IsPartyTab));
+                OnPropertyChanged(nameof(IsPoGrnTab));
                 ClearMessages();
             }
         }
@@ -77,7 +122,9 @@ public sealed class DataEntryViewModel : BaseViewModel
     public bool IsReturnTab => SelectedTab == 2;
     public bool IsAmendmentTab => SelectedTab == 3;
     public bool IsSalesmanTab => SelectedTab == 4;
+    public bool ShowSalesmanTab => IsAdmin && IsSalesmanTab;
     public bool IsPartyTab => SelectedTab == 5;
+    public bool IsPoGrnTab => SelectedTab == PoGrnTabIndex;
 
     public string? SuccessMessage
     {
@@ -111,7 +158,15 @@ public sealed class DataEntryViewModel : BaseViewModel
     public string SaleBillRefNo { get => _saleBillRefNo; set => SetProperty(ref _saleBillRefNo, value); }
     public DateTime SaleBillDate { get => _saleBillDate; set => SetProperty(ref _saleBillDate, value); }
     public Salesperson? SaleSelectedSalesperson { get => _saleSelectedSalesperson; set => SetProperty(ref _saleSelectedSalesperson, value); }
-    public Party? SaleSelectedParty { get => _saleSelectedParty; set => SetProperty(ref _saleSelectedParty, value); }
+    public Party? SaleSelectedParty
+    {
+        get => _saleSelectedParty;
+        set
+        {
+            if (SetProperty(ref _saleSelectedParty, value) && value != null)
+                _ = ApplyPartyRuleToNewSaleAsync(value);
+        }
+    }
     public string SaleNetSalesText { get => _saleNetSalesText; set => SetProperty(ref _saleNetSalesText, value); }
     public DeliveryStatus SaleDeliveryStatus { get => _saleDeliveryStatus; set => SetProperty(ref _saleDeliveryStatus, value); }
     public GrnRequired SaleGrnRequired { get => _saleGrnRequired; set => SetProperty(ref _saleGrnRequired, value); }
@@ -145,12 +200,45 @@ public sealed class DataEntryViewModel : BaseViewModel
         get => _paymentSelectedSale;
         set
         {
-            if (SetProperty(ref _paymentSelectedSale, value) && value != null)
+            if (SetProperty(ref _paymentSelectedSale, value))
             {
-                PaymentAmountText = value.NetSales.ToString("F2");
-                PaymentSelectedStatus = value.PaymentStatus == PaymentStatus.Paid ? PaymentStatus.Paid : PaymentStatus.Paid;
-                PaymentDate = value.PaymentDate ?? DateTime.Today;
+                OnPropertyChanged(nameof(HasPaymentSelectedSale));
+                OnPropertyChanged(nameof(PaymentSelectedSaleStatusCaption));
+                if (value != null)
+                {
+                    PaymentAmountText = value.PaymentAmount is > 0
+                        ? value.PaymentAmount.Value.ToString("F2")
+                        : value.NetSales.ToString("F2");
+                    PaymentSelectedStatus = value.PaymentStatus == PaymentStatus.Paid
+                        ? PaymentStatus.Paid
+                        : PaymentStatus.Paid;
+                    PaymentDate = value.PaymentDate ?? DateTime.Today;
+                }
             }
+        }
+    }
+
+    public bool HasPaymentSelectedSale => _paymentSelectedSale != null;
+
+    public string PaymentSelectedSaleStatusCaption
+    {
+        get
+        {
+            if (_paymentSelectedSale == null)
+                return string.Empty;
+
+            if (_paymentSelectedSale.HasGrnRecorded)
+            {
+                var grnLabel = string.IsNullOrWhiteSpace(_paymentSelectedSale.GrnNumber)
+                    ? "recorded"
+                    : $"#{_paymentSelectedSale.GrnNumber}";
+                return $"✓ Paid via GRN ({grnLabel}). Edit GRN details in the PO / GRN tab if needed.";
+            }
+
+            if (_paymentSelectedSale.HasDirectPaymentRecorded)
+                return $"✓ Paid via Direct Payment ({_paymentSelectedSale.PaymentDate:dd MMM yyyy}).";
+
+            return "Pending — Record GRN in PO / GRN tab, or update Direct Payment below for non-GRN bills.";
         }
     }
     public PaymentStatus PaymentSelectedStatus { get => _paymentSelectedStatus; set => SetProperty(ref _paymentSelectedStatus, value); }
@@ -224,6 +312,66 @@ public sealed class DataEntryViewModel : BaseViewModel
     public string PreviewPartyId => string.IsNullOrWhiteSpace(PartyName) ? "PTY..." : IdGenerator.GeneratePartyId(PartyName);
 
     // ==========================================
+    // Form 7: Party PO & GRN Entry (Salesman / Admin)
+    // ==========================================
+    private Party? _docSelectedParty;
+    private DocPartyBillRow? _selectedDocBill;
+    private string _docPartyRuleCaption = string.Empty;
+    private string _docSelectedBillSummary = string.Empty;
+    private bool _docIsDelivered;
+    private bool _docRequiresPo;
+    private bool _docRequiresGrn;
+    private string _docPoNumber = string.Empty;
+    private string _docGrnNumber = string.Empty;
+    private DateTime _docGrnDate = DateTime.Today;
+    private string _docGrnAmountText = string.Empty;
+
+    public Party? DocSelectedParty
+    {
+        get => _docSelectedParty;
+        set
+        {
+            if (SetProperty(ref _docSelectedParty, value))
+            {
+                OnPropertyChanged(nameof(HasDocSelectedParty));
+                if (value != null)
+                    _ = LoadBillsForClickedPartyAsync(value);
+                else
+                    ResetDocPartyBills();
+            }
+        }
+    }
+
+    public bool HasDocSelectedParty => DocSelectedParty != null;
+    public bool HasQuickPendingParties => QuickPendingParties.Count > 0;
+    public bool HasDocPartyBills => DocPartyBills.Count > 0;
+    public bool HasNoDocPartyBills => HasDocSelectedParty && DocPartyBills.Count == 0;
+    public bool HasSelectedDocBill => SelectedDocBill != null;
+
+    public DocPartyBillRow? SelectedDocBill
+    {
+        get => _selectedDocBill;
+        set
+        {
+            if (SetProperty(ref _selectedDocBill, value))
+            {
+                OnPropertyChanged(nameof(HasSelectedDocBill));
+                PopulateDocBillForm(value);
+            }
+        }
+    }
+
+    public string DocPartyRuleCaption { get => _docPartyRuleCaption; private set => SetProperty(ref _docPartyRuleCaption, value); }
+    public string DocSelectedBillSummary { get => _docSelectedBillSummary; private set => SetProperty(ref _docSelectedBillSummary, value); }
+    public bool DocIsDelivered { get => _docIsDelivered; set => SetProperty(ref _docIsDelivered, value); }
+    public string DocPoLabel => _docRequiresPo ? "PO Number *" : "PO Number (Optional)";
+    public string DocGrnLabel => _docRequiresGrn ? "GRN Number *" : "GRN Number";
+    public string DocPoNumber { get => _docPoNumber; set => SetProperty(ref _docPoNumber, value); }
+    public string DocGrnNumber { get => _docGrnNumber; set => SetProperty(ref _docGrnNumber, value); }
+    public DateTime DocGrnDate { get => _docGrnDate; set => SetProperty(ref _docGrnDate, value); }
+    public string DocGrnAmountText { get => _docGrnAmountText; set => SetProperty(ref _docGrnAmountText, value); }
+
+    // ==========================================
     // Commands
     // ==========================================
     public ICommand SwitchTabCommand { get; }
@@ -233,17 +381,29 @@ public sealed class DataEntryViewModel : BaseViewModel
     public ICommand SaveAmendmentCommand { get; }
     public ICommand SaveSalesmanCommand { get; }
     public ICommand SavePartyCommand { get; }
+    public ICommand SelectQuickPartyCommand { get; }
+    public ICommand SelectDocBillRowCommand { get; }
+    public ICommand SaveDocEntryCommand { get; }
     public ICommand RefreshLookupsCommand { get; }
 
-    public DataEntryViewModel(ISalesService salesService, IAliasService aliasService)
+    public DataEntryViewModel(
+        ISalesService salesService,
+        IAliasService aliasService,
+        IAuthService authService,
+        ISessionService sessionService)
     {
         _salesService = salesService;
         _aliasService = aliasService;
+        _authService = authService;
+        _sessionService = sessionService;
 
         SwitchTabCommand = new Command<object>(param =>
         {
             if (int.TryParse(param?.ToString(), out var idx))
+            {
+                _hasExplicitTabRequest = true;
                 SelectedTab = idx;
+            }
         });
 
         SaveSaleCommand = new Command(async () => await SaveSaleAsync());
@@ -252,9 +412,41 @@ public sealed class DataEntryViewModel : BaseViewModel
         SaveAmendmentCommand = new Command(async () => await SaveAmendmentAsync());
         SaveSalesmanCommand = new Command(async () => await SaveSalesmanAsync());
         SavePartyCommand = new Command(async () => await SavePartyAsync());
+        SelectQuickPartyCommand = new Command<Party>(party =>
+        {
+            if (party != null)
+            {
+                SelectedTab = PoGrnTabIndex;
+                DocSelectedParty = party;
+            }
+        });
+        SelectDocBillRowCommand = new Command<DocPartyBillRow>(row =>
+        {
+            if (row != null)
+                SelectedDocBill = row;
+        });
+        SaveDocEntryCommand = new Command(async () => await SaveDocEntryAsync());
         RefreshLookupsCommand = new Command(async () => await LoadLookupsAsync());
 
         _ = LoadLookupsAsync();
+    }
+
+    public void ApplyQueryAttributes(IDictionary<string, object> query)
+    {
+        if (query.TryGetValue(InitialTabQueryKey, out var tabVal) &&
+            int.TryParse(tabVal?.ToString(), out var tabIdx))
+        {
+            _hasExplicitTabRequest = true;
+            SelectedTab = tabIdx;
+        }
+
+        if (query.TryGetValue(InitialPartyNameQueryKey, out var partyVal) &&
+            partyVal is string partyStr &&
+            !string.IsNullOrWhiteSpace(partyStr))
+        {
+            _pendingPartyQueryName = partyStr.Trim();
+            TrySelectPendingPartyByName();
+        }
     }
 
     public async Task LoadLookupsAsync()
@@ -262,6 +454,14 @@ public sealed class DataEntryViewModel : BaseViewModel
         IsBusy = true;
         try
         {
+            var sessionUser = await _sessionService.RestoreSessionAsync();
+            var liveUser = sessionUser != null ? await _authService.GetUserAsync(sessionUser.Username) ?? sessionUser : null;
+            IsAdmin = liveUser?.Role == Role.Admin;
+            _currentSalespersonId = IsAdmin ? null : liveUser?.LinkedSalespersonId?.Trim().ToUpperInvariant();
+
+            if (!IsAdmin && !_hasExplicitTabRequest)
+                SelectedTab = PoGrnTabIndex;
+
             // Load salespeople
             Salespeople.Clear();
             foreach (var sp in _aliasService.GetAllSalespeople())
@@ -277,6 +477,26 @@ public sealed class DataEntryViewModel : BaseViewModel
                 Parties.Add(p);
             }
 
+            // Highlight pending PO/GRN parties for fast 1-tap selection
+            var pendingPage = await _salesService.GetDocumentTrackingItemsAsync(
+                new SalesFilter { SalespersonId = _currentSalespersonId, Page = 1, PageSize = 50 },
+                partyGroupKey: null,
+                collectionFilter: DocumentCollectionFilter.AllUncollected);
+            QuickPendingParties.Clear();
+            foreach (var item in pendingPage.Items)
+            {
+                if (QuickPendingParties.Any(p => p.Id.Equals(item.SaleItem.PartyId, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                QuickPendingParties.Add(new Party
+                {
+                    Id = item.SaleItem.PartyId,
+                    Name = item.SaleItem.PartyName
+                });
+                if (QuickPendingParties.Count >= 12)
+                    break;
+            }
+            OnPropertyChanged(nameof(HasQuickPendingParties));
+
             // Load recent sales for dropdown lookup
             ExistingSales.Clear();
             var salesList = await _salesService.GetAllSalesForLookupAsync();
@@ -284,6 +504,8 @@ public sealed class DataEntryViewModel : BaseViewModel
             {
                 ExistingSales.Add(s);
             }
+
+            TrySelectPendingPartyByName();
         }
         catch (Exception ex)
         {
@@ -295,10 +517,211 @@ public sealed class DataEntryViewModel : BaseViewModel
         }
     }
 
+    private void TrySelectPendingPartyByName()
+    {
+        if (string.IsNullOrWhiteSpace(_pendingPartyQueryName) || Parties.Count == 0)
+            return;
+
+        var needle = _pendingPartyQueryName.Trim();
+        var exact = Parties.FirstOrDefault(p =>
+                        p.Name.Equals(needle, StringComparison.OrdinalIgnoreCase) ||
+                        p.Id.Equals(needle, StringComparison.OrdinalIgnoreCase))
+                    ?? Parties.FirstOrDefault(p =>
+                        p.Name.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
+                        PartyNameParser.Parse(p.Name).GroupDisplayName.Equals(needle, StringComparison.OrdinalIgnoreCase));
+
+        if (exact != null)
+        {
+            _pendingPartyQueryName = null;
+            DocSelectedParty = exact;
+        }
+    }
+
+    private void ResetDocPartyBills()
+    {
+        DocPartyBills.Clear();
+        RecentDocPartyBills.Clear();
+        SelectedDocBill = null;
+        DocPartyRuleCaption = string.Empty;
+        OnPropertyChanged(nameof(HasDocPartyBills));
+        OnPropertyChanged(nameof(HasNoDocPartyBills));
+    }
+
+    private async Task LoadBillsForClickedPartyAsync(Party party)
+    {
+        ClearMessages();
+        var items = await _salesService.GetDocumentItemsForPartyAsync(party.Id, party.Name, _currentSalespersonId);
+        var rules = await _salesService.GetPartyRuleBookAsync();
+        var req = rules.ResolveRequirement(new Sale { PartyId = party.Id, PartyName = party.Name, BillDate = DateTime.Today });
+
+        var pendingCount = items.Count(i => !i.IsCollected && i.RequirementMode != DocumentRequirementMode.NotRequired);
+        DocPartyRuleCaption =
+            $"{req.PartyParts.GroupDisplayName} · {req.Mode.ToDisplayLabel()} · {items.Count} bills ({pendingCount} pending PO/GRN)";
+
+        DocPartyBills.Clear();
+        RecentDocPartyBills.Clear();
+        foreach (var item in items)
+        {
+            var s = item.SaleItem;
+            var row = new DocPartyBillRow(
+                item,
+                $"Bill #{s.BillRefNo} · {s.BillDate:dd MMM yyyy}",
+                $"{item.LocationDisplay} · {CurrencyFormatter.Format(s.NetSales)} · {(item.IsDelivered ? "Delivered" : "Not Delivered")}",
+                item.CollectionStateLabel,
+                IsSelected: false,
+                IsCollected: item.IsCollected);
+
+            DocPartyBills.Add(row);
+            if (RecentDocPartyBills.Count < 8)
+                RecentDocPartyBills.Add(row);
+        }
+
+        OnPropertyChanged(nameof(HasDocPartyBills));
+        OnPropertyChanged(nameof(HasNoDocPartyBills));
+
+        SelectedDocBill = DocPartyBills.FirstOrDefault(b => !b.IsCollected) ?? DocPartyBills.FirstOrDefault();
+    }
+
+    private void PopulateDocBillForm(DocPartyBillRow? row)
+    {
+        if (row == null)
+        {
+            DocSelectedBillSummary = string.Empty;
+            DocIsDelivered = false;
+            _docRequiresPo = false;
+            _docRequiresGrn = false;
+            DocPoNumber = string.Empty;
+            DocGrnNumber = string.Empty;
+            DocGrnAmountText = string.Empty;
+            OnPropertyChanged(nameof(DocPoLabel));
+            OnPropertyChanged(nameof(DocGrnLabel));
+            return;
+        }
+
+        var item = row.TrackingItem;
+        var s = item.SaleItem;
+        _docRequiresPo = item.RequirementMode.RequiresPo();
+        _docRequiresGrn = item.RequirementMode.RequiresGrn();
+        DocSelectedBillSummary =
+            $"Bill #{s.BillRefNo} · {item.LocationDisplay} · {CurrencyFormatter.Format(s.NetSales)} · {item.RequirementLabel}";
+        DocIsDelivered = item.IsDelivered;
+        DocPoNumber = s.PoNumber ?? string.Empty;
+        DocGrnNumber = s.GrnNumber ?? string.Empty;
+        DocGrnDate = s.GrnDate ?? DateTime.Today;
+        DocGrnAmountText = s.GrnAmount.HasValue && s.GrnAmount.Value > 0 ? s.GrnAmount.Value.ToString("F2") : string.Empty;
+
+        OnPropertyChanged(nameof(DocPoLabel));
+        OnPropertyChanged(nameof(DocGrnLabel));
+    }
+
+    private async Task SaveDocEntryAsync()
+    {
+        ClearMessages();
+        if (DocSelectedParty == null || SelectedDocBill == null)
+        {
+            StatusErrorMessage = "Click a Party and select a bill first.";
+            return;
+        }
+
+        var item = SelectedDocBill.TrackingItem;
+        var s = item.SaleItem;
+        var po = DocPoNumber?.Trim() ?? string.Empty;
+        var grn = DocGrnNumber?.Trim() ?? string.Empty;
+
+        if (!DocIsDelivered && (!string.IsNullOrEmpty(po) || !string.IsNullOrEmpty(grn)))
+        {
+            StatusErrorMessage = "PO / GRN can only be collected after stock is delivered. Turn ON 'Stock Delivered to Party' first.";
+            return;
+        }
+
+        if (DocIsDelivered && item.RequirementMode.RequiresPo() && string.IsNullOrWhiteSpace(po) && string.IsNullOrWhiteSpace(grn))
+        {
+            StatusErrorMessage = "Enter PO Number and/or GRN Number for this party.";
+            return;
+        }
+
+        if (DocIsDelivered && item.RequirementMode.RequiresGrn() && !item.RequirementMode.RequiresPo() && string.IsNullOrWhiteSpace(grn))
+        {
+            StatusErrorMessage = "GRN Number is required for this party after delivery.";
+            return;
+        }
+
+        decimal? grnAmount = null;
+        if (!string.IsNullOrWhiteSpace(DocGrnAmountText))
+        {
+            if (!decimal.TryParse(DocGrnAmountText.Trim(), out var parsed) || parsed < 0)
+            {
+                StatusErrorMessage = "Enter a valid non-negative GRN Amount.";
+                return;
+            }
+            grnAmount = parsed;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var delivery = DocIsDelivered ? DeliveryStatus.Delivered : s.DeliveryStatus;
+            if (!DocIsDelivered && delivery == DeliveryStatus.Delivered)
+                delivery = DeliveryStatus.NotDelivered;
+
+            var result = await _salesService.UpdateSaleDocumentsAsync(
+                s.BillRefNo,
+                s.BillDate,
+                delivery,
+                po,
+                grn,
+                !string.IsNullOrWhiteSpace(grn) ? DocGrnDate : s.GrnDate,
+                grnAmount);
+
+            if (!result.Success)
+            {
+                StatusErrorMessage = result.ErrorMessage;
+                return;
+            }
+
+            var chosenParty = DocSelectedParty;
+            await LoadLookupsAsync();
+            if (chosenParty != null)
+            {
+                DocSelectedParty = Parties.FirstOrDefault(p => p.Id.Equals(chosenParty.Id, StringComparison.OrdinalIgnoreCase)) ?? chosenParty;
+            }
+            SuccessMessage = $"✓ {result.Message}";
+        }
+        catch (Exception ex)
+        {
+            StatusErrorMessage = $"Failed to save PO / GRN: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
     private void ClearMessages()
     {
         SuccessMessage = null;
         StatusErrorMessage = null;
+    }
+
+    private async Task ApplyPartyRuleToNewSaleAsync(Party party)
+    {
+        try
+        {
+            var rules = await _salesService.GetPartyRuleBookAsync();
+            var resolved = rules.ResolveRequirement(new Sale
+            {
+                PartyId = party.Id,
+                PartyName = party.Name,
+                BillDate = SaleBillDate
+            });
+            SaleGrnRequired = resolved.Mode == DocumentRequirementMode.NotRequired
+                ? GrnRequired.No
+                : GrnRequired.Yes;
+        }
+        catch
+        {
+            // Ignore transient lookup errors during form fill.
+        }
     }
 
     // ==========================================
@@ -367,7 +790,8 @@ public sealed class DataEntryViewModel : BaseViewModel
             var result = await _salesService.AddSaleAsync(sale);
             if (result.Success)
             {
-                SuccessMessage = $"✓ Sale '{sale.BillRefNo}' recorded successfully! ({CurrencyFormatter.Format(netSales)})";
+                var paidNote = sale.PaymentStatus == PaymentStatus.Paid ? $" · {sale.PaymentStatusSummary}" : string.Empty;
+                SuccessMessage = $"✓ Sale '{sale.BillRefNo}' recorded successfully! ({CurrencyFormatter.Format(netSales)}{paidNote})";
                 // Reset form
                 SaleBillRefNo = string.Empty;
                 SaleNetSalesText = string.Empty;
@@ -573,6 +997,16 @@ public sealed class DataEntryViewModel : BaseViewModel
     private async Task SaveSalesmanAsync()
     {
         ClearMessages();
+
+        var sessionUser = await _sessionService.RestoreSessionAsync();
+        var liveUser = sessionUser != null ? await _authService.GetUserAsync(sessionUser.Username) ?? sessionUser : null;
+        if (liveUser?.Role != Role.Admin)
+        {
+            IsAdmin = false;
+            StatusErrorMessage = "Only an Admin can register or add another salesman.";
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(SalesmanId))
         {
             StatusErrorMessage = "Salesman ID code (e.g. SMN00000) is required.";
@@ -604,18 +1038,35 @@ public sealed class DataEntryViewModel : BaseViewModel
             Id = id,
             DisplayName = SalesmanDisplayName.Trim(),
             Aliases = aliases,
-            IsAdminOnly = SalesmanIsAdminOnly
+            IsAdminOnly = IsAdmin && SalesmanIsAdminOnly
         };
 
-        _aliasService.AddSalesperson(sp);
-        SuccessMessage = $"✓ Salesman '{sp.DisplayWithId}' registered successfully!";
+        IsBusy = true;
+        try
+        {
+            var saveResult = await _salesService.AddSalespersonAsync(sp);
+            if (!saveResult.Success)
+            {
+                StatusErrorMessage = saveResult.ErrorMessage;
+                return;
+            }
 
-        SalesmanId = string.Empty;
-        SalesmanDisplayName = string.Empty;
-        SalesmanAliasesText = string.Empty;
-        SalesmanIsAdminOnly = false;
+            if (!sp.IsAdminOnly)
+                await _authService.EnsureSalespersonAccountsAsync(new[] { sp });
 
-        await LoadLookupsAsync();
+            SuccessMessage = $"✓ Salesman '{sp.DisplayWithId}' registered successfully! Default login: {sp.Id} / {sp.Id}";
+
+            SalesmanId = string.Empty;
+            SalesmanDisplayName = string.Empty;
+            SalesmanAliasesText = string.Empty;
+            SalesmanIsAdminOnly = false;
+
+            await LoadLookupsAsync();
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     private async Task SavePartyAsync()
@@ -627,27 +1078,35 @@ public sealed class DataEntryViewModel : BaseViewModel
             return;
         }
 
-        var id = string.IsNullOrWhiteSpace(PartyCustomId)
-            ? IdGenerator.GeneratePartyId(PartyName)
-            : PartyCustomId.Trim().ToUpperInvariant();
-
-        var party = new Party
+        IsBusy = true;
+        try
         {
-            Id = id,
-            Name = PartyName.Trim()
-        };
+            var id = string.IsNullOrWhiteSpace(PartyCustomId)
+                ? IdGenerator.GeneratePartyId(PartyName)
+                : PartyCustomId.Trim().ToUpperInvariant();
 
-        var result = await _salesService.AddPartyAsync(party);
-        if (result.Success)
-        {
-            SuccessMessage = $"✓ Party '{party.Name}' with ID '{party.Id}' registered successfully!";
-            PartyName = string.Empty;
-            PartyCustomId = string.Empty;
-            await LoadLookupsAsync();
+            var party = new Party
+            {
+                Id = id,
+                Name = PartyName.Trim()
+            };
+
+            var result = await _salesService.AddPartyAsync(party);
+            if (result.Success)
+            {
+                SuccessMessage = $"✓ Party '{party.Name}' with ID '{party.Id}' registered successfully!";
+                PartyName = string.Empty;
+                PartyCustomId = string.Empty;
+                await LoadLookupsAsync();
+            }
+            else
+            {
+                StatusErrorMessage = result.ErrorMessage;
+            }
         }
-        else
+        finally
         {
-            StatusErrorMessage = result.ErrorMessage;
+            IsBusy = false;
         }
     }
 }

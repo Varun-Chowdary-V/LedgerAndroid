@@ -6,15 +6,23 @@ using LedgerAndroid.Src.Utility;
 
 public sealed class WorkbookValidator : IWorkbookValidator
 {
-    public ValidationResult Validate(Workbook workbook, PaymentStatus paymentStatus)
+    public ValidationResult Validate(Workbook workbook, PaymentStatus paymentStatus, bool allowPartialDailySheets = false)
     {
         var result = new ValidationResult { IsValid = true };
 
         // Check required sheets exist (Sales History option disabled)
         var requiredSheets = new[] { Constants.SalesSheetName, /* Constants.SalesHistorySheetName, */ Constants.ReturnSheetName, Constants.AmendmentSheetName };
 
-        // Check that Sales sheet exists and has data
-        if (workbook.Sales.Count == 0 /* && workbook.SalesHistory.Count == 0 */)
+        if (allowPartialDailySheets)
+        {
+            if (workbook.Sales.Count == 0 && workbook.Returns.Count == 0 && workbook.Amendments.Count == 0)
+            {
+                result.IsValid = false;
+                result.ErrorMessage = "Workbook must contain at least one row in Sales, RETURN, or Amindment sheets.";
+                return result;
+            }
+        }
+        else if (workbook.Sales.Count == 0 /* && workbook.SalesHistory.Count == 0 */)
         {
             result.IsValid = false;
             result.ErrorMessage = "Workbook must contain data in the Sales sheet";
@@ -67,7 +75,7 @@ public sealed class WorkbookValidator : IWorkbookValidator
 
         if (totalBills > 0 && (paidBills / totalBills) < 0.01m)
         {
-            result.Warnings.Add("Most bills have Payment Status 'Not Recorded' — this is normal. Fill in Payment Date + Amount to show 'Paid'.");
+            result.Warnings.Add("Most bills have Payment / GRN Status 'Not Recorded'. Record a GRN (or Payment Date + Amount for non-GRN bills) to mark 'Paid'.");
         }
 
         return result;

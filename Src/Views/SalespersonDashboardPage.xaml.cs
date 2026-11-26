@@ -1,3 +1,4 @@
+using LedgerAndroid.Src.Utility;
 using LedgerAndroid.Src.ViewModels;
 
 namespace LedgerAndroid.Src.Views;
@@ -6,12 +7,15 @@ public partial class SalespersonDashboardPage : ContentPage
 {
     private const string SkeletonPulseKey = "SalespersonSkeletonPulse";
     private bool _hasAnimatedEntrance;
+    private bool _isWideToolbar;
+    private bool _isSplitPending;
 
     public SalespersonDashboardPage(SalespersonDashboardViewModel viewModel)
     {
         InitializeComponent();
         BindingContext = viewModel;
-        viewModel.ScrollToTransactionsRequested += OnScrollToTransactionsRequested;
+        viewModel.ScrollToDocumentsRequested += OnScrollToDocumentsRequested;
+        viewModel.ScrollToOldPendingRequested += OnScrollToOldPendingRequested;
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
     }
 
@@ -44,11 +48,65 @@ public partial class SalespersonDashboardPage : ContentPage
         }
     }
 
-    private async void OnScrollToTransactionsRequested()
+    private void OnPageSizeChanged(object? sender, EventArgs e)
+    {
+        var width = PageScrollView.Width;
+        if (width <= 0)
+            return;
+
+        bool wideToolbar = width >= 860;
+        if (_isWideToolbar != wideToolbar)
+        {
+            _isWideToolbar = wideToolbar;
+            if (wideToolbar)
+            {
+                ActionToolbarGrid.ColumnDefinitions = new ColumnDefinitionCollection(
+                    new ColumnDefinition(GridLength.Star),
+                    new ColumnDefinition(GridLength.Star),
+                    new ColumnDefinition(GridLength.Star),
+                    new ColumnDefinition(GridLength.Star));
+                ActionToolbarGrid.RowDefinitions = new RowDefinitionCollection(new RowDefinition(GridLength.Auto));
+                ResponsiveGridHelper.SetCell(RefreshBtn, 0, 0);
+                ResponsiveGridHelper.SetCell(EnterPoGrnBtn, 0, 1);
+                ResponsiveGridHelper.SetCell(AllEntryBtn, 0, 2);
+                ResponsiveGridHelper.SetCell(AnalyticsBtn, 0, 3);
+            }
+            else
+            {
+                ActionToolbarGrid.ColumnDefinitions = new ColumnDefinitionCollection(
+                    new ColumnDefinition(GridLength.Star),
+                    new ColumnDefinition(GridLength.Star));
+                ActionToolbarGrid.RowDefinitions = new RowDefinitionCollection(
+                    new RowDefinition(GridLength.Auto),
+                    new RowDefinition(GridLength.Auto));
+                ResponsiveGridHelper.SetCell(RefreshBtn, 0, 0);
+                ResponsiveGridHelper.SetCell(EnterPoGrnBtn, 0, 1);
+                ResponsiveGridHelper.SetCell(AllEntryBtn, 1, 0);
+                ResponsiveGridHelper.SetCell(AnalyticsBtn, 1, 1);
+            }
+        }
+
+        bool splitPending = width >= 1060;
+        if (_isSplitPending != splitPending)
+        {
+            _isSplitPending = splitPending;
+            ResponsiveGridHelper.ConfigureSplitPanels(PendingSplitGrid, DocumentsSection, OldPendingSection, splitPending);
+        }
+    }
+
+    private async void OnScrollToDocumentsRequested()
     {
         await Dispatcher.DispatchAsync(async () =>
         {
-            await PageScrollView.ScrollToAsync(TransactionsSection, ScrollToPosition.Start, true);
+            await PageScrollView.ScrollToAsync(DocumentsSection, ScrollToPosition.Start, true);
+        });
+    }
+
+    private async void OnScrollToOldPendingRequested()
+    {
+        await Dispatcher.DispatchAsync(async () =>
+        {
+            await PageScrollView.ScrollToAsync(OldPendingSection, ScrollToPosition.Start, true);
         });
     }
 

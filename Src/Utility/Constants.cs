@@ -23,6 +23,23 @@ public static class Constants
     // Cache
     public const string CacheFileName = "workbook_cache_v5.json";
     public const string LastUpdatedFileName = "last_updated_v5.txt";
+    public const string UploadedWorkbookFileName = "uploaded_sales_register.xlsx";
+    public const string UploadedWorkbookNamePrefKey = "uploaded_excel_name";
+
+    // Central Google Drive Hub sync & offline queue
+    public const string CloudBaseWorkbookCacheFileName = "cloud_base_workbook_v5.json";
+    public const string PendingDeltasFileName = "pending_deltas_v1.json";
+    public const string CustomPartiesFileName = "custom_parties_v1.json";
+    public const string CustomSalespeopleFileName = "custom_salespeople_v1.json";
+    public const string PartyRulesFileName = "party_rules_v1.json";
+    public const string PartyRulesPendingSyncPrefKey = "party_rules_pending_cloud_sync";
+    public const string RetentionPolicyFileName = "retention_policy_v1.json";
+    public const string RetentionPolicyPendingSyncPrefKey = "retention_policy_pending_cloud_sync";
+    public const string RetentionArchiveFileName = "retention_archive_v1.json.gz";
+    public const string RetentionArchiveSummaryFileName = "retention_archive_summary_v1.json";
+    public const string CloudWorkbookVersionPrefKey = "cloud_workbook_version";
+    public const string CloudWorkbookUpdatedUtcPrefKey = "cloud_workbook_updated_utc";
+    public const string UsersPendingSyncPrefKey = "users_pending_cloud_sync";
 
     // Session
     public const string SessionKey = "ledger_session";

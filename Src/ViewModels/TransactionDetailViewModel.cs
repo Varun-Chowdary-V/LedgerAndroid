@@ -3,6 +3,7 @@ using System.Windows.Input;
 using LedgerAndroid.Src.Models;
 using LedgerAndroid.Src.Services;
 using LedgerAndroid.Src.Utility;
+using LedgerAndroid.Src.Views;
 
 namespace LedgerAndroid.Src.ViewModels;
 
@@ -14,6 +15,7 @@ public sealed class TransactionDetailViewModel : BaseViewModel, IQueryAttributab
     public const string RowQueryKey = "TransactionRow";
 
     private readonly IAliasService _aliasService;
+    private readonly ISalesService? _salesService;
 
     private string _transactionTypeLabel = "Transaction";
     private string _statusBadgeText = string.Empty;
@@ -24,10 +26,14 @@ public sealed class TransactionDetailViewModel : BaseViewModel, IQueryAttributab
     private bool _isPendingStatus;
     private bool _isReturnOrAmendment;
     private bool _isNegativeAmount;
+    private bool _isSaleRecord;
+    private TransactionRow? _currentRow;
+    private SaleDocumentTrackingItem? _currentDocItem;
 
     public ObservableCollection<DetailFieldRow> Fields { get; } = new();
 
     public ICommand GoBackCommand { get; }
+    public ICommand OpenCollectDocCommand { get; }
 
     public string TransactionTypeLabel
     {
@@ -83,30 +89,60 @@ public sealed class TransactionDetailViewModel : BaseViewModel, IQueryAttributab
         private set => SetProperty(ref _isNegativeAmount, value);
     }
 
-    public TransactionDetailViewModel(IAliasService aliasService)
+    public bool IsSaleRecord
     {
-        _aliasService = aliasService;
-        GoBackCommand = new Command(async () => await Shell.Current.GoToAsync(".."));
+        get => _isSaleRecord;
+        private set => SetProperty(ref _isSaleRecord, value);
     }
 
-    public void ApplyQueryAttributes(IDictionary<string, object> query)
+    public TransactionDetailViewModel(IAliasService aliasService, ISalesService? salesService = null)
+    {
+        _aliasService = aliasService;
+        _salesService = salesService;
+        GoBackCommand = new Command(async () => await Shell.Current.GoToAsync(".."));
+        OpenCollectDocCommand = new Command(async () => await OpenCollectDocAsync());
+    }
+
+    public async void ApplyQueryAttributes(IDictionary<string, object> query)
     {
         if (query.TryGetValue(RowQueryKey, out var value) && value is TransactionRow row)
         {
-            PopulateFromRow(row);
+            _currentRow = row;
+            var rules = _salesService != null
+                ? await _salesService.GetPartyRuleBookAsync()
+                : PartyRuleBook.CreateDefault();
+            PopulateFromRow(row, rules);
         }
     }
 
-    private void PopulateFromRow(TransactionRow row)
+    private async Task OpenCollectDocAsync()
+    {
+        if (_salesService == null || _currentDocItem == null || _currentRow == null || Shell.Current == null)
+            return;
+
+        var modal = new CollectDocumentModalPage(_salesService, _currentDocItem);
+        await Shell.Current.Navigation.PushModalAsync(modal);
+        var res = await modal.ResultTask;
+        if (res is { Success: true })
+        {
+            var rules = await _salesService.GetPartyRuleBookAsync();
+            PopulateFromRow(_currentRow, rules);
+        }
+    }
+
+    private void PopulateFromRow(TransactionRow row, PartyRuleBook rules)
     {
         Fields.Clear();
         IsPaidStatus = false;
         IsPendingStatus = false;
         IsReturnOrAmendment = false;
         IsNegativeAmount = false;
+        IsSaleRecord = false;
+        _currentDocItem = null;
 
         if (row.SaleItem is { } sale)
         {
+            IsSaleRecord = true;
             TransactionTypeLabel = "Sale Invoice";
             PrimaryTitle = string.IsNullOrWhiteSpace(sale.PartyName) ? "(No party name)" : sale.PartyName;
             Subtitle = $"Bill {sale.BillRefNo} · {sale.BillDate:dd MMM yyyy}";
@@ -115,12 +151,12 @@ public sealed class TransactionDetailViewModel : BaseViewModel, IQueryAttributab
 
             if (sale.PaymentStatus == PaymentStatus.Paid)
             {
-                StatusBadgeText = "Paid";
+                StatusBadgeText = sale.PaymentStatusSummary;
                 IsPaidStatus = true;
             }
             else
             {
-                StatusBadgeText = "Not Recorded";
+                StatusBadgeText = "Payment / GRN Pending";
                 IsPendingStatus = true;
             }
 
@@ -137,13 +173,39 @@ public sealed class TransactionDetailViewModel : BaseViewModel, IQueryAttributab
                 AddField("Credit Adjustment", CurrencyFormatter.Format(sale.CrAdj));
 
             AddField("Delivery Status", sale.DeliveryStatus.ToDisplayString());
-            AddField("Payment Status", sale.PaymentStatus.ToDisplayString());
+            AddField("Payment / GRN Status", sale.PaymentStatusSummary);
             if (sale.PaymentDate.HasValue)
-                AddField("Payment Date", sale.PaymentDate.Value.ToString("dd MMM yyyy"));
+                AddField("Direct Payment Date", sale.PaymentDate.Value.ToString("dd MMM yyyy"));
             if (sale.PaymentAmount.HasValue && sale.PaymentAmount.Value > 0)
-                AddField("Payment Amount", CurrencyFormatter.Format(sale.PaymentAmount.Value));
+                AddField("Direct Payment Amount", CurrencyFormatter.Format(sale.PaymentAmount.Value));
 
-            AddField("GRN Required", sale.GrnRequired.ToDisplayString());
+            var resolvedRule = rules.ResolveRequirement(sale);
+            var hasPo = !string.IsNullOrWhiteSpace(sale.PoNumber);
+            var hasGrn = sale.HasGrnRecorded;
+            var poOk = !resolvedRule.Mode.RequiresPo() || hasPo;
+            var grnOk = !resolvedRule.Mode.RequiresGrn() || hasGrn;
+            var isCollected = resolvedRule.Mode != DocumentRequirementMode.NotRequired && poOk && grnOk;
+            _currentDocItem = new SaleDocumentTrackingItem(
+                sale,
+                resolvedRule.Mode,
+                resolvedRule.AppliedScope,
+                resolvedRule.PartyParts.GroupKey,
+                resolvedRule.PartyParts.GroupDisplayName,
+                resolvedRule.PartyParts.LocationKey,
+                resolvedRule.PartyParts.LocationDisplay,
+                sale.DeliveryStatus == DeliveryStatus.Delivered,
+                hasPo,
+                hasGrn,
+                isCollected,
+                spDisplay,
+                isCollected ? "Complete" : "Pending");
+
+            AddField("Party Group", resolvedRule.PartyParts.GroupDisplayName);
+            if (!string.IsNullOrWhiteSpace(resolvedRule.PartyParts.LocationDisplay))
+                AddField("Branch / Location", resolvedRule.PartyParts.LocationDisplay);
+            AddField("PO / GRN Policy", $"{resolvedRule.Mode.ToDisplayLabel()} ({resolvedRule.AppliedScope})");
+
+            AddField("Excel GRN Flag", sale.GrnRequired.ToDisplayString());
             if (!string.IsNullOrWhiteSpace(sale.GrnNumber))
                 AddField("GRN Number", sale.GrnNumber);
             if (sale.GrnDate.HasValue)

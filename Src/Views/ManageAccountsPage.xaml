@@ -1,0 +1,352 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:views="clr-namespace:LedgerAndroid.Src.Views"
+             xmlns:viewmodels="clr-namespace:LedgerAndroid.Src.ViewModels"
+             x:Class="LedgerAndroid.Src.Views.ManageAccountsPage"
+             x:DataType="viewmodels:ManageAccountsViewModel"
+             Title="User Accounts">
+
+    <ScrollView x:Name="PageScrollView" SizeChanged="OnPageSizeChanged">
+        <VerticalStackLayout x:Name="RootLayout" Padding="16" Spacing="14" MaximumWidthRequest="1480" HorizontalOptions="Fill">
+
+            <Label Text="User Accounts" Style="{StaticResource PageTitle}" />
+
+            <views:LoadingBarView IsLoading="{Binding IsBusy}" LoadingText="Updating accounts..." />
+
+            <Border Padding="12" StrokeShape="RoundRectangle 10"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource PaidContainer}, Dark={StaticResource PaidContainerDark}}"
+                    Stroke="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}"
+                    IsVisible="{Binding SuccessMessage, Converter={StaticResource StringIsNotNullOrEmptyConverter}}">
+                <Label Text="{Binding SuccessMessage}"
+                       TextColor="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}"
+                       FontFamily="OpenSansSemibold" FontSize="13" />
+            </Border>
+
+            <Border Padding="12" StrokeShape="RoundRectangle 10"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource DangerContainer}, Dark={StaticResource DangerContainerDark}}"
+                    Stroke="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
+                    IsVisible="{Binding StatusErrorMessage, Converter={StaticResource StringIsNotNullOrEmptyConverter}}">
+                <Label Text="{Binding StatusErrorMessage}"
+                       TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
+                       FontFamily="OpenSansSemibold" FontSize="13" />
+            </Border>
+
+            <!-- Split Workspace: Directory on Left, Editor/Create Panel on Right (Desktop) -->
+            <Grid x:Name="AccountsSplitGrid"
+                  ColumnDefinitions="*"
+                  RowDefinitions="Auto,Auto"
+                  ColumnSpacing="14"
+                  RowSpacing="14"
+                  IsVisible="{Binding IsAuthorizedAdmin}">
+
+                <!-- Active Accounts Directory -->
+                <Border x:Name="AccountsDirectoryCard" Grid.Row="0" Grid.Column="0" Padding="14" StrokeShape="RoundRectangle 12" VerticalOptions="Start">
+                    <VerticalStackLayout Spacing="10">
+                        <Label Text="Registered Users" Style="{StaticResource SectionTitle}" FontSize="16" />
+                        <Label Text="{Binding AccountsSummary}" Style="{StaticResource CaptionText}" />
+
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <Entry Grid.Column="0"
+                                   Text="{Binding SearchQuery}"
+                                   Placeholder="Search salesman name, @username, or ID..."
+                                   ClearButtonVisibility="WhileEditing"
+                                   BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                            <Button Grid.Column="1"
+                                    Text="Clear"
+                                    Command="{Binding ClearSearchCommand}"
+                                    IsVisible="{Binding HasSearchQuery}"
+                                    FontSize="12"
+                                    MinimumWidthRequest="0"
+                                    Padding="12,8"
+                                    VerticalOptions="Center"
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
+                                    TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
+                        </Grid>
+
+                        <Border Padding="10,8"
+                                StrokeShape="RoundRectangle 8"
+                                StrokeThickness="1"
+                                IsVisible="{Binding ShowAdminSearchHint}"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}"
+                                Stroke="{AppThemeBinding Light={StaticResource CardBorder}, Dark={StaticResource CardBorderDark}}">
+                            <Label Text="{Binding AdminSearchHint}"
+                                   Style="{StaticResource CaptionText}"
+                                   FontSize="12"
+                                   LineBreakMode="WordWrap"
+                                   TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                        </Border>
+
+                        <Label Text="No matching accounts found."
+                               IsVisible="{Binding HasNoAccountsInView}"
+                               Style="{StaticResource CaptionText}"
+                               HorizontalTextAlignment="Center"
+                               Margin="0,6" />
+
+                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding Users}" Spacing="10">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="viewmodels:UserAccountRow">
+                                    <Border Padding="12" StrokeShape="RoundRectangle 10"
+                                            BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
+                                        <VerticalStackLayout Spacing="8">
+                                            <VerticalStackLayout Spacing="2">
+                                                <Label Text="{Binding DisplayName}" Style="{StaticResource CardTitle}" FontSize="14" MaxLines="1" LineBreakMode="TailTruncation" />
+                                                <Label Text="{Binding Username, StringFormat='@{0}'}" FontSize="12" FontFamily="OpenSansSemibold" MaxLines="1" LineBreakMode="TailTruncation" />
+                                                <Label Text="{Binding ContactLine}" Style="{StaticResource CaptionText}" MaxLines="1" LineBreakMode="TailTruncation" />
+                                                <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="6" Margin="0,2,0,0">
+                                                    <Label Grid.Column="0" Text="{Binding RoleLabel}" Style="{StaticResource CaptionText}" FontFamily="OpenSansSemibold" />
+                                                    <Label Grid.Column="1" Text="·" Style="{StaticResource CaptionText}" />
+                                                    <Label Grid.Column="2" Text="{Binding SalespersonBadge}" Style="{StaticResource CaptionText}" MaxLines="1" LineBreakMode="TailTruncation" />
+                                                    <Border Grid.Column="3"
+                                                            Padding="8,2"
+                                                            StrokeThickness="0"
+                                                            StrokeShape="RoundRectangle 8"
+                                                            BackgroundColor="{AppThemeBinding Light={StaticResource PaidContainer}, Dark={StaticResource PaidContainerDark}}">
+                                                        <Border.Triggers>
+                                                            <DataTrigger TargetType="Border" Binding="{Binding IsInactive}" Value="True">
+                                                                <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource DangerContainer}, Dark={StaticResource DangerContainerDark}}" />
+                                                            </DataTrigger>
+                                                        </Border.Triggers>
+                                                        <Label Text="{Binding StatusBadge}"
+                                                               FontSize="10"
+                                                               FontFamily="OpenSansSemibold"
+                                                               TextColor="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}">
+                                                            <Label.Triggers>
+                                                                <DataTrigger TargetType="Label" Binding="{Binding IsInactive}" Value="True">
+                                                                    <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}" />
+                                                                </DataTrigger>
+                                                            </Label.Triggers>
+                                                        </Label>
+                                                    </Border>
+                                                </Grid>
+                                            </VerticalStackLayout>
+                                            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                                <Button Grid.Column="0"
+                                                        Text="Edit Profile"
+                                                        FontSize="12"
+                                                        MinimumWidthRequest="0"
+                                                        MinimumHeightRequest="38"
+                                                        Padding="8,6"
+                                                        VerticalOptions="Fill"
+                                                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
+                                                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                                                        Command="{Binding Source={RelativeSource AncestorType={x:Type viewmodels:ManageAccountsViewModel}}, Path=SelectEditTargetCommand}"
+                                                        CommandParameter="{Binding .}" />
+                                                <Button Grid.Column="1"
+                                                        Text="Reset Password"
+                                                        FontSize="12"
+                                                        MinimumWidthRequest="0"
+                                                        MinimumHeightRequest="38"
+                                                        Padding="8,6"
+                                                        VerticalOptions="Fill"
+                                                        Command="{Binding Source={RelativeSource AncestorType={x:Type viewmodels:ManageAccountsViewModel}}, Path=SelectResetTargetCommand}"
+                                                        CommandParameter="{Binding .}" />
+                                            </Grid>
+                                            <Button Text="{Binding ToggleActiveLabel}"
+                                                    IsVisible="{Binding CanToggleActive}"
+                                                    FontSize="12"
+                                                    MinimumHeightRequest="36"
+                                                    Padding="10,6"
+                                                    BackgroundColor="{AppThemeBinding Light={StaticResource DangerContainer}, Dark={StaticResource DangerContainerDark}}"
+                                                    TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
+                                                    Command="{Binding Source={RelativeSource AncestorType={x:Type viewmodels:ManageAccountsViewModel}}, Path=ToggleUserActiveCommand}"
+                                                    CommandParameter="{Binding .}">
+                                                <Button.Triggers>
+                                                    <DataTrigger TargetType="Button" Binding="{Binding IsInactive}" Value="True">
+                                                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource PaidContainer}, Dark={StaticResource PaidContainerDark}}" />
+                                                        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}" />
+                                                    </DataTrigger>
+                                                </Button.Triggers>
+                                            </Button>
+                                        </VerticalStackLayout>
+                                    </Border>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Right / Secondary Panel: Edit, Reset Password, Create User -->
+                <VerticalStackLayout x:Name="AccountEditorColumn" Grid.Row="1" Grid.Column="0" Spacing="14" VerticalOptions="Start">
+                    <!-- Edit Selected Salesperson / User Profile Card -->
+                    <Border Padding="16" StrokeShape="RoundRectangle 12"
+                            IsVisible="{Binding HasEditTarget}"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}"
+                            Stroke="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}">
+                        <VerticalStackLayout Spacing="12">
+                            <Label Text="{Binding EditOriginalUsername, StringFormat='Edit Profile · @{0}'}"
+                                   FontFamily="OpenSansSemibold" FontSize="16"
+                                   TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+
+                            <VerticalStackLayout Spacing="4">
+                                <Label Text="Full Name *" Style="{StaticResource CardTitle}" />
+                                <Entry Text="{Binding EditFullName}" Placeholder="Full name"
+                                       BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                            </VerticalStackLayout>
+
+                            <VerticalStackLayout Spacing="4">
+                                <Label Text="Username *" Style="{StaticResource CardTitle}" />
+                                <Entry Text="{Binding EditUsername}" Placeholder="Username"
+                                       BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                            </VerticalStackLayout>
+
+                            <VerticalStackLayout Spacing="4">
+                                <Label Text="Role *" Style="{StaticResource CardTitle}" />
+                                <views:SearchablePickerView ItemsSource="{Binding Roles}"
+                                                            SelectedItem="{Binding EditRole}"
+                                                            Title="Select Role..."
+                                                            SearchPlaceholder="Search role..." />
+                            </VerticalStackLayout>
+
+                            <VerticalStackLayout Spacing="4" IsVisible="{Binding IsEditSalespersonRole}">
+                                <Label Text="Linked Salesperson *" Style="{StaticResource CardTitle}" />
+                                <views:SearchablePickerView ItemsSource="{Binding Salespeople}"
+                                                            ItemDisplayProperty="DisplayWithId"
+                                                            SelectedItem="{Binding EditSelectedSalesperson}"
+                                                            Title="Select salesperson ID..."
+                                                            SearchPlaceholder="Search salesperson name or ID..." />
+                            </VerticalStackLayout>
+
+                            <VerticalStackLayout Spacing="4">
+                                <Label Text="Email" Style="{StaticResource CardTitle}" />
+                                <Entry Text="{Binding EditEmail}" Keyboard="Email" Placeholder="Email"
+                                       BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                            </VerticalStackLayout>
+
+                            <VerticalStackLayout Spacing="4">
+                                <Label Text="Phone" Style="{StaticResource CardTitle}" />
+                                <Entry Text="{Binding EditPhone}" Keyboard="Telephone" Placeholder="Phone"
+                                       BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                            </VerticalStackLayout>
+
+                            <VerticalStackLayout Spacing="4">
+                                <Label Text="Recovery Question" Style="{StaticResource CardTitle}" />
+                                <views:SearchablePickerView ItemsSource="{Binding SecurityQuestions}"
+                                                            SelectedItem="{Binding EditSecurityQuestion}"
+                                                            Title="Select Recovery Question..."
+                                                            SearchPlaceholder="Search security question..." />
+                            </VerticalStackLayout>
+
+                            <VerticalStackLayout Spacing="4">
+                                <Label Text="New Recovery PIN / Answer (Optional)" Style="{StaticResource CardTitle}" />
+                                <Entry Text="{Binding EditSecurityAnswer}" Placeholder="Leave blank to keep existing"
+                                       BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                            </VerticalStackLayout>
+
+                            <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                                <Button Grid.Column="0" Text="Save Profile" Command="{Binding SaveProfileEditCommand}"
+                                        MinimumWidthRequest="0" VerticalOptions="Fill"
+                                        IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}" />
+                                <Button Grid.Column="1" Text="Cancel" Command="{Binding CancelEditTargetCommand}"
+                                        MinimumWidthRequest="0" VerticalOptions="Fill"
+                                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
+                                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
+                            </Grid>
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <!-- Selected User Password Reset Card -->
+                    <Border Padding="16" StrokeShape="RoundRectangle 12"
+                            IsVisible="{Binding HasResetTarget}"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource PendingContainer}, Dark={StaticResource PendingContainerDark}}"
+                            Stroke="{AppThemeBinding Light={StaticResource PendingText}, Dark={StaticResource PendingTextDark}}">
+                        <VerticalStackLayout Spacing="10">
+                            <Label Text="{Binding ResetTargetUsername, StringFormat='Reset Password · @{0}'}"
+                                   FontFamily="OpenSansSemibold" FontSize="15"
+                                   TextColor="{AppThemeBinding Light={StaticResource PendingText}, Dark={StaticResource PendingTextDark}}" />
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <Entry Grid.Column="0"
+                                       Text="{Binding AdminResetPassword}"
+                                       IsPassword="{Binding HideAdminResetPassword}"
+                                       Placeholder="New password (min 6 chars)"
+                                       BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                                <Button Grid.Column="1"
+                                        Text="{Binding ResetToggleLabel}"
+                                        Command="{Binding ToggleResetPasswordCommand}"
+                                        FontSize="12"
+                                        MinimumWidthRequest="0"
+                                        Padding="12,8"
+                                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
+                                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
+                            </Grid>
+                            <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                                <Button Grid.Column="0" Text="Confirm Reset" Command="{Binding ConfirmAdminResetCommand}"
+                                        MinimumWidthRequest="0" VerticalOptions="Fill"
+                                        IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}" />
+                                <Button Grid.Column="1" Text="Cancel" Command="{Binding CancelAdminResetCommand}"
+                                        MinimumWidthRequest="0" VerticalOptions="Fill"
+                                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
+                                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
+                            </Grid>
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <!-- Create New User Login Card -->
+                    <Border Padding="18" StrokeShape="RoundRectangle 12">
+                        <VerticalStackLayout Spacing="12">
+                            <Label Text="Create Account" Style="{StaticResource SectionTitle}" FontSize="16" />
+
+                            <VerticalStackLayout Spacing="4">
+                                <Label Text="Username *" Style="{StaticResource CardTitle}" />
+                                <Entry Text="{Binding NewUsername}" Placeholder="e.g. SMN00008"
+                                       BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                            </VerticalStackLayout>
+
+                            <VerticalStackLayout Spacing="4">
+                                <Label Text="Role *" Style="{StaticResource CardTitle}" />
+                                <views:SearchablePickerView ItemsSource="{Binding Roles}"
+                                                            SelectedItem="{Binding NewRole}"
+                                                            Title="Select Role..."
+                                                            SearchPlaceholder="Search role..." />
+                            </VerticalStackLayout>
+
+                            <VerticalStackLayout Spacing="4" IsVisible="{Binding IsSalespersonRole}">
+                                <Label Text="Linked Salesperson *" Style="{StaticResource CardTitle}" />
+                                <views:SearchablePickerView ItemsSource="{Binding Salespeople}"
+                                                            ItemDisplayProperty="DisplayWithId"
+                                                            SelectedItem="{Binding SelectedSalesperson}"
+                                                            Title="Select salesperson ID..."
+                                                            SearchPlaceholder="Search salesperson name or ID..." />
+                            </VerticalStackLayout>
+
+                            <VerticalStackLayout Spacing="4">
+                                <Label Text="Full Name" Style="{StaticResource CardTitle}" />
+                                <Entry Text="{Binding NewFullName}" Placeholder="Full display name"
+                                       BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                            </VerticalStackLayout>
+
+                            <VerticalStackLayout Spacing="4">
+                                <Label Text="Email" Style="{StaticResource CardTitle}" />
+                                <Entry Text="{Binding NewEmail}" Keyboard="Email" Placeholder="Optional"
+                                       BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                            </VerticalStackLayout>
+
+                            <VerticalStackLayout Spacing="4">
+                                <Label Text="Phone" Style="{StaticResource CardTitle}" />
+                                <Entry Text="{Binding NewPhone}" Keyboard="Telephone" Placeholder="Optional"
+                                       BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                            </VerticalStackLayout>
+
+                            <VerticalStackLayout Spacing="4">
+                                <Label Text="Password *" Style="{StaticResource CardTitle}" />
+                                <Entry Text="{Binding NewPassword}" IsPassword="True" Placeholder="Minimum 6 characters"
+                                       BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                            </VerticalStackLayout>
+
+                            <VerticalStackLayout Spacing="4">
+                                <Label Text="Recovery PIN (Optional)" Style="{StaticResource CardTitle}" />
+                                <Entry Text="{Binding NewRecoveryPin}" Placeholder="e.g. 4-digit PIN"
+                                       BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                            </VerticalStackLayout>
+
+                            <Button Text="Create Account"
+                                    Command="{Binding CreateAccountCommand}"
+                                    IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}" />
+                        </VerticalStackLayout>
+                    </Border>
+                </VerticalStackLayout>
+            </Grid>
+
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

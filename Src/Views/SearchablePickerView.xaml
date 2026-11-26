@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="LedgerAndroid.Src.Views.SearchablePickerView">
+
+    <Border x:Name="PickerFrame"
+            MinimumHeightRequest="44"
+            Padding="12,10"
+            StrokeThickness="1"
+            StrokeShape="RoundRectangle 6"
+            BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}"
+            Stroke="{AppThemeBinding Light={StaticResource CardBorder}, Dark={StaticResource CardBorderDark}}">
+        <Border.GestureRecognizers>
+            <TapGestureRecognizer Tapped="OnPickerTapped" />
+        </Border.GestureRecognizers>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <Label x:Name="DisplayLabel"
+                   Grid.Column="0"
+                   FontSize="14"
+                   FontFamily="OpenSansRegular"
+                   LineBreakMode="TailTruncation"
+                   MaxLines="1"
+                   VerticalOptions="Center" />
+            <Label Grid.Column="1"
+                   Text="▾"
+                   FontSize="14"
+                   VerticalOptions="Center"
+                   TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}" />
+        </Grid>
+    </Border>
+</ContentView>

@@ -13,13 +13,39 @@ public static class MauiProgram
 {
     public static MauiApp CreateMauiApp()
     {
-        var salt = "";
+        var adminHash = AuthService.HashPassword("Admin@@", out var adminSalt);
+        var adminAnswerHash = AuthService.HashPassword("2026", out var adminAnswerSalt);
         BuildConfig.Users[0] = new User
         {
             Username = "admin",
             Role = Role.Admin,
-            PasswordHash = AuthService.HashPassword("Admin@@", out salt),
-            Salt = salt
+            FullName = "Administrator",
+            Email = "admin@sriindiramarketing.in",
+            Phone = "9800000001",
+            PasswordHash = adminHash,
+            Salt = adminSalt,
+            SecurityQuestion = "Default recovery PIN",
+            SecurityAnswerHash = adminAnswerHash,
+            SecurityAnswerSalt = adminAnswerSalt,
+            UpdatedAt = AuthService.BaselineProvisionedUtc
+        };
+
+        var salesHash = AuthService.HashPassword("SMN00001", out var salesSalt);
+        var salesAnswerHash = AuthService.HashPassword("0001", out var salesAnswerSalt);
+        BuildConfig.Users[1] = new User
+        {
+            Username = "SMN00001",
+            Role = Role.Salesperson,
+            LinkedSalespersonId = "SMN00001",
+            FullName = "Chodi Sandeep Kumar Dora",
+            Email = "sales1@sriindiramarketing.in",
+            Phone = "9800000002",
+            PasswordHash = salesHash,
+            Salt = salesSalt,
+            SecurityQuestion = "Default recovery PIN",
+            SecurityAnswerHash = salesAnswerHash,
+            SecurityAnswerSalt = salesAnswerSalt,
+            UpdatedAt = AuthService.BaselineProvisionedUtc
         };
 
         var builder = MauiApp.CreateBuilder();
@@ -32,29 +58,55 @@ public static class MauiProgram
             });
 
         // Register services - these will be injected at build time
-        // Register SQLite not needed since we use Excel parsing only
+        // Register SQLite not needed since we use Excel parsing + Central Google Drive Hub
 
         // Register utility services
         builder.Services.AddSingleton(SLogFactory());
 
         // Register core services
-        //builder.Services.AddSingleton<IMailService>(s => new MailServiceImpl(BuildConfig.ImapUsername, BuildConfig.ImapPassword));
-        builder.Services.AddSingleton<IMailService>(s => new DemoFileMailServiceImpl());
+        builder.Services.AddSingleton<ICloudHubService, CloudHubService>();
+        builder.Services.AddSingleton<IMailService, CentralHubMailService>();
         builder.Services.AddSingleton<IWorkbookParser, WorkbookParser>();
         builder.Services.AddSingleton<IWorkbookValidator, WorkbookValidator>();
         builder.Services.AddSingleton<ICacheService, CacheServiceImpl>();
         builder.Services.AddSingleton<IAliasService>(s => new AliasService(BuildConfig.Salespeople));
         builder.Services.AddSingleton<ISalesService, SalesService>();
-        builder.Services.AddSingleton<IAuthService>(s => new AuthService(BuildConfig.Users));
+        builder.Services.AddSingleton<IAuthService>(s => new AuthService(
+            BuildConfig.Users,
+            s.GetRequiredService<IAliasService>().GetAllSalespeople(),
+            s.GetRequiredService<ICloudHubService>()));
         builder.Services.AddSingleton<ISessionService, SessionServiceImpl>();
+        builder.Services.AddSingleton<IDeviceLockService, DeviceLockService>();
+        builder.Services.AddSingleton<IReportExportService, ReportExportService>();
+
+        builder.Services.AddTransient<MainPage>();
 
         builder.Services.AddTransient<LoginViewModel>();
+        builder.Services.AddTransient<LoginPage>();
         builder.Services.AddTransient<AdminDashboardViewModel>();
+        builder.Services.AddTransient<AdminDashboardPage>();
         builder.Services.AddTransient<SalespersonDashboardViewModel>();
+        builder.Services.AddTransient<SalespersonDashboardPage>();
         builder.Services.AddTransient<DataEntryViewModel>();
         builder.Services.AddTransient<DataEntryPage>();
         builder.Services.AddTransient<TransactionDetailViewModel>();
         builder.Services.AddTransient<TransactionDetailPage>();
+        builder.Services.AddTransient<ProfileViewModel>();
+        builder.Services.AddTransient<ProfilePage>();
+        builder.Services.AddTransient<ResetPasswordViewModel>();
+        builder.Services.AddTransient<ResetPasswordPage>();
+        builder.Services.AddTransient<ForgotPasswordViewModel>();
+        builder.Services.AddTransient<ForgotPasswordPage>();
+        builder.Services.AddTransient<SettingsViewModel>();
+        builder.Services.AddTransient<SettingsPage>();
+        builder.Services.AddTransient<ManageAccountsViewModel>();
+        builder.Services.AddTransient<ManageAccountsPage>();
+        builder.Services.AddTransient<UploadExcelViewModel>();
+        builder.Services.AddTransient<UploadExcelPage>();
+        builder.Services.AddTransient<AnalyticsViewModel>();
+        builder.Services.AddTransient<AnalyticsPage>();
+        builder.Services.AddTransient<PartyRulesViewModel>();
+        builder.Services.AddTransient<PartyRulesPage>();
 
         SmoothScrollHelper.ConfigureAndroidScrollHandlers();
 

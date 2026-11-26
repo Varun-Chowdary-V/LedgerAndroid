@@ -26,7 +26,7 @@ public class CacheServiceImpl : ICacheService
         try
         {
             var json = await File.ReadAllTextAsync(_cacheFilePath, ct);
-            var workbook = JsonSerializer.Deserialize<Workbook>(json);
+            var workbook = await Task.Run(() => JsonSerializer.Deserialize<Workbook>(json), ct);
 
             if (workbook != null)
             {
@@ -45,7 +45,7 @@ public class CacheServiceImpl : ICacheService
     {
         try
         {
-            var json = JsonSerializer.Serialize(workbook);
+            var json = await Task.Run(() => JsonSerializer.Serialize(workbook), ct);
             await File.WriteAllTextAsync(_cacheFilePath, json, ct);
             await SaveTimestampAsync(DateTime.UtcNow);
             Logger.Info($"Saved cached workbook with {workbook.Sales.Count} sales rows");

@@ -1,32 +1,22 @@
 using LedgerAndroid.Src.Utility;
 using LedgerAndroid.Src.ViewModels;
-using Microsoft.Maui.Controls.Shapes;
 
 namespace LedgerAndroid.Src.Views;
 
 public partial class AdminDashboardPage : ContentPage
 {
     private const string SkeletonPulseKey = "AdminSkeletonPulse";
-    private const int MaxVisibleIndicators = 8;
-
-    private static readonly TimeSpan AutoSwipeInterval = TimeSpan.FromSeconds(4.0);
-    private static readonly TimeSpan UserScrollCooldown = TimeSpan.FromSeconds(6);
-    private static readonly TimeSpan AnimationLockDuration = TimeSpan.FromMilliseconds(750);
-
-    private IDispatcherTimer? _carouselTimer;
-    private int _carouselIndex;
-    private int _lastRenderedIndicatorIndex = -1;
-    private int _lastIndicatorCount = -1;
-    private DateTime _lastUserInteractionUtc = DateTime.MinValue;
-    private bool _isProgrammaticScroll;
     private bool _hasAnimatedEntrance;
+    private bool _isWideToolbar;
+    private bool _isWideSummary;
+    private bool _isSplitPending;
 
     public AdminDashboardPage(AdminDashboardViewModel viewModel)
     {
         InitializeComponent();
         BindingContext = viewModel;
-        viewModel.ScrollToTransactionsRequested += OnScrollToTransactionsRequested;
-        viewModel.SalespersonCardsReloaded += OnSalespersonCardsReloaded;
+        viewModel.ScrollToPendingRequested += OnScrollToPendingRequested;
+        viewModel.ScrollToOldPendingRequested += OnScrollToOldPendingRequested;
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
     }
 
@@ -59,188 +49,118 @@ public partial class AdminDashboardPage : ContentPage
         }
     }
 
-    private async void OnScrollToTransactionsRequested()
+    private void OnPageSizeChanged(object? sender, EventArgs e)
     {
-        await Dispatcher.DispatchAsync(async () =>
-        {
-            await PageScrollView.ScrollToAsync(TransactionsSection, ScrollToPosition.Start, true);
-        });
-    }
-
-    private void OnSalespersonCardsReloaded()
-    {
-        Dispatcher.Dispatch(() =>
-        {
-            _carouselIndex = 0;
-            _lastRenderedIndicatorIndex = -1;
-            _lastIndicatorCount = -1;
-            UpdateCounterAndIndicators(forceRebuild: true);
-
-            if (BindingContext is AdminDashboardViewModel vm && vm.SalespersonCards.Count > 0)
-            {
-                _isProgrammaticScroll = true;
-                SalespersonCarousel.ScrollTo(0, position: ScrollToPosition.Start, animate: false);
-                Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(200), () => _isProgrammaticScroll = false);
-            }
-        });
-    }
-
-    private void SalespersonCarousel_SizeChanged(object? sender, EventArgs e)
-    {
-        if (SalespersonCarousel.Width <= 0 || BindingContext is not AdminDashboardViewModel vm)
+        var width = PageScrollView.Width;
+        if (width <= 0)
             return;
 
-        // 75% card width + 12dp item spacing leaves ~22-28% of the next card visible on screen.
-        var computedWidth = Math.Max(220, Math.Round(SalespersonCarousel.Width * 0.75));
-        if (Math.Abs(vm.SalespersonCardWidth - computedWidth) >= 1)
-            vm.SalespersonCardWidth = computedWidth;
+        ApplyToolbarLayout(width >= 860);
+        ApplySummaryLayout(width >= 960);
+        ApplyPendingSplitLayout(width >= 1060);
     }
 
-    private void SalespersonCarousel_Scrolled(object? sender, ItemsViewScrolledEventArgs e)
+    private void ApplyToolbarLayout(bool wide)
     {
-        if (_isProgrammaticScroll || BindingContext is not AdminDashboardViewModel vm || vm.SalespersonCards.Count == 0)
+        if (_isWideToolbar == wide)
             return;
 
-        _lastUserInteractionUtc = DateTime.UtcNow;
-
-        var visibleIndex = Math.Clamp(e.FirstVisibleItemIndex, 0, vm.SalespersonCards.Count - 1);
-        if (e.LastVisibleItemIndex == vm.SalespersonCards.Count - 1 && e.FirstVisibleItemIndex > 0)
+        _isWideToolbar = wide;
+        if (wide)
         {
-            visibleIndex = e.CenterItemIndex >= 0
-                ? Math.Clamp(e.CenterItemIndex, 0, vm.SalespersonCards.Count - 1)
-                : visibleIndex;
-        }
+            ActionToolbarGrid.ColumnDefinitions = new ColumnDefinitionCollection(
+                new ColumnDefinition(GridLength.Star),
+                new ColumnDefinition(GridLength.Star),
+                new ColumnDefinition(GridLength.Star),
+                new ColumnDefinition(GridLength.Star));
+            ActionToolbarGrid.RowDefinitions = new RowDefinitionCollection(new RowDefinition(GridLength.Auto));
 
-        if (visibleIndex != _carouselIndex)
-        {
-            _carouselIndex = visibleIndex;
-            UpdateCounterAndIndicators();
-        }
-    }
-
-    private void StartCarouselTimer()
-    {
-        if (_carouselTimer is not null)
-        {
-            if (!_carouselTimer.IsRunning)
-                _carouselTimer.Start();
-            return;
-        }
-
-        _carouselTimer = Dispatcher.CreateTimer();
-        _carouselTimer.Interval = AutoSwipeInterval;
-        _carouselTimer.Tick += OnCarouselTimerTick;
-        _carouselTimer.Start();
-    }
-
-    private void StopCarouselTimer()
-    {
-        _carouselTimer?.Stop();
-    }
-
-    private async void OnCarouselTimerTick(object? sender, EventArgs e)
-    {
-        if (BindingContext is not AdminDashboardViewModel vm ||
-            vm.IsBusy ||
-            !vm.ShowSummaryContent ||
-            vm.SalespersonCards.Count <= 1)
-        {
-            return;
-        }
-
-        if (DateTime.UtcNow - _lastUserInteractionUtc < UserScrollCooldown)
-            return;
-
-        var nextIndex = (_carouselIndex + 1) % vm.SalespersonCards.Count;
-        _carouselIndex = nextIndex;
-        _isProgrammaticScroll = true;
-
-        if (nextIndex == 0 && vm.SalespersonCards.Count > 2)
-        {
-            await SalespersonCarousel.FadeToAsync(0.35, 160, Easing.CubicOut);
-            SalespersonCarousel.ScrollTo(0, position: ScrollToPosition.Start, animate: false);
-            UpdateCounterAndIndicators();
-            await SalespersonCarousel.FadeToAsync(1.0, 220, Easing.CubicOut);
+            ResponsiveGridHelper.SetCell(NavAnalyticsButton, 0, 0);
+            ResponsiveGridHelper.SetCell(NavPartyRulesButton, 0, 1);
+            ResponsiveGridHelper.SetCell(NavUploadExcelButton, 0, 2);
+            ResponsiveGridHelper.SetCell(NavExportPendingButton, 0, 3);
         }
         else
         {
-            SmoothScrollHelper.SmoothScrollCarouselTo(SalespersonCarousel, nextIndex);
-            UpdateCounterAndIndicators();
+            ActionToolbarGrid.ColumnDefinitions = new ColumnDefinitionCollection(
+                new ColumnDefinition(GridLength.Star),
+                new ColumnDefinition(GridLength.Star));
+            ActionToolbarGrid.RowDefinitions = new RowDefinitionCollection(
+                new RowDefinition(GridLength.Auto),
+                new RowDefinition(GridLength.Auto));
+
+            ResponsiveGridHelper.SetCell(NavAnalyticsButton, 0, 0);
+            ResponsiveGridHelper.SetCell(NavPartyRulesButton, 0, 1);
+            ResponsiveGridHelper.SetCell(NavUploadExcelButton, 1, 0);
+            ResponsiveGridHelper.SetCell(NavExportPendingButton, 1, 1);
         }
-
-        new Animation(v => CarouselCounterLabel.Opacity = v, 0.45, 1.0)
-            .Commit(CarouselCounterLabel, "CounterPulse", length: 420, easing: Easing.CubicOut);
-
-        Dispatcher.DispatchDelayed(AnimationLockDuration, () => _isProgrammaticScroll = false);
     }
 
-    private void UpdateCounterAndIndicators(bool forceRebuild = false)
+    private void ApplySummaryLayout(bool wide)
     {
-        if (BindingContext is not AdminDashboardViewModel vm || vm.SalespersonCards.Count == 0)
-        {
-            CarouselCounterLabel.Text = string.Empty;
-            CarouselIndicatorStrip.Children.Clear();
-            _lastIndicatorCount = 0;
-            _lastRenderedIndicatorIndex = -1;
-            return;
-        }
-
-        var count = vm.SalespersonCards.Count;
-        var activeIdx = Math.Clamp(_carouselIndex, 0, count - 1);
-        CarouselCounterLabel.Text = $"{activeIdx + 1} / {count}";
-
-        var dotCount = Math.Min(count, MaxVisibleIndicators);
-        var activeDot = dotCount == count
-            ? activeIdx
-            : (int)Math.Round(activeIdx * (dotCount - 1) / (double)Math.Max(1, count - 1));
-
-        if (!forceRebuild && _lastIndicatorCount == dotCount && _lastRenderedIndicatorIndex == activeDot)
+        if (_isWideSummary == wide)
             return;
 
-        var lightActive = ResolveResourceColor("Primary");
-        var darkActive = ResolveResourceColor("PrimaryDark");
-        var lightInactive = ResolveResourceColor("Gray300");
-        var darkInactive = ResolveResourceColor("Gray600");
-
-        if (forceRebuild || _lastIndicatorCount != dotCount || CarouselIndicatorStrip.Children.Count != dotCount)
+        _isWideSummary = wide;
+        if (wide)
         {
-            CarouselIndicatorStrip.Children.Clear();
-            for (int i = 0; i < dotCount; i++)
-            {
-                var dot = new Border
-                {
-                    HeightRequest = 6,
-                    StrokeThickness = 0,
-                    StrokeShape = new RoundRectangle { CornerRadius = 3 },
-                    VerticalOptions = LayoutOptions.Center
-                };
-                CarouselIndicatorStrip.Children.Add(dot);
-            }
-            _lastIndicatorCount = dotCount;
-        }
+            SummaryCardsGrid.ColumnDefinitions = new ColumnDefinitionCollection(
+                new ColumnDefinition(GridLength.Star),
+                new ColumnDefinition(GridLength.Star),
+                new ColumnDefinition(GridLength.Star),
+                new ColumnDefinition(GridLength.Star));
+            SummaryCardsGrid.RowDefinitions = new RowDefinitionCollection(
+                new RowDefinition(GridLength.Auto),
+                new RowDefinition(GridLength.Auto));
 
-        for (int i = 0; i < dotCount; i++)
+            ResponsiveGridHelper.SetCell(HeroOverallCard, 0, 0, columnSpan: 2);
+            ResponsiveGridHelper.SetCell(OldPendingAlertCard, 0, 2, columnSpan: 2);
+            ResponsiveGridHelper.SetCell(GrnReceivedCard, 1, 0, columnSpan: 1);
+            ResponsiveGridHelper.SetCell(PoReceivedCard, 1, 1, columnSpan: 1);
+            ResponsiveGridHelper.SetCell(PendingAwaitingCard, 1, 2, columnSpan: 2);
+        }
+        else
         {
-            if (CarouselIndicatorStrip.Children[i] is not Border dot)
-                continue;
+            SummaryCardsGrid.ColumnDefinitions = new ColumnDefinitionCollection(
+                new ColumnDefinition(GridLength.Star),
+                new ColumnDefinition(GridLength.Star));
+            SummaryCardsGrid.RowDefinitions = new RowDefinitionCollection(
+                new RowDefinition(GridLength.Auto),
+                new RowDefinition(GridLength.Auto),
+                new RowDefinition(GridLength.Auto),
+                new RowDefinition(GridLength.Auto));
 
-            bool isActive = i == activeDot;
-            dot.WidthRequest = isActive ? 20 : 6;
-            dot.Opacity = isActive ? 1.0 : 0.65;
-            dot.SetAppThemeColor(
-                VisualElement.BackgroundColorProperty,
-                isActive ? lightActive : lightInactive,
-                isActive ? darkActive : darkInactive);
+            ResponsiveGridHelper.SetCell(HeroOverallCard, 0, 0, columnSpan: 2);
+            ResponsiveGridHelper.SetCell(GrnReceivedCard, 1, 0, columnSpan: 1);
+            ResponsiveGridHelper.SetCell(PoReceivedCard, 1, 1, columnSpan: 1);
+            ResponsiveGridHelper.SetCell(PendingAwaitingCard, 2, 0, columnSpan: 2);
+            ResponsiveGridHelper.SetCell(OldPendingAlertCard, 3, 0, columnSpan: 2);
         }
-
-        _lastRenderedIndicatorIndex = activeDot;
     }
 
-    private static Color ResolveResourceColor(string key)
+    private void ApplyPendingSplitLayout(bool wide)
     {
-        if (Application.Current?.Resources.TryGetValue(key, out var val) == true && val is Color color)
-            return color;
-        return new Color();
+        if (_isSplitPending == wide)
+            return;
+
+        _isSplitPending = wide;
+        ResponsiveGridHelper.ConfigureSplitPanels(PendingSplitGrid, PendingSection, OldPendingSection, wide);
+    }
+
+    private async void OnScrollToPendingRequested()
+    {
+        await Dispatcher.DispatchAsync(async () =>
+        {
+            await PageScrollView.ScrollToAsync(PendingSection, ScrollToPosition.Start, true);
+        });
+    }
+
+    private async void OnScrollToOldPendingRequested()
+    {
+        await Dispatcher.DispatchAsync(async () =>
+        {
+            await PageScrollView.ScrollToAsync(OldPendingSection, ScrollToPosition.Start, true);
+        });
     }
 
     private void StartSkeletonPulse()
@@ -277,12 +197,10 @@ public partial class AdminDashboardPage : ContentPage
 
             await vm.LoadDataAsync();
         }
-        StartCarouselTimer();
     }
 
     protected override void OnDisappearing()
     {
-        StopCarouselTimer();
         StopSkeletonPulse();
         base.OnDisappearing();
     }

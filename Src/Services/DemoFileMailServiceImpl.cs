@@ -1,3 +1,4 @@
+using LedgerAndroid.Src.Models;
 using LedgerAndroid.Src.Utility;
 
 namespace LedgerAndroid.Src.Services
@@ -23,6 +24,22 @@ namespace LedgerAndroid.Src.Services
 
         public async Task<Stream?> FetchLatestWorkbookAsync(CancellationToken ct = default)
         {
+            // Prefer the most recent admin-uploaded Excel file if one has been saved on device.
+            var uploadedPath = Path.Combine(FileSystem.AppDataDirectory, Constants.UploadedWorkbookFileName);
+            if (File.Exists(uploadedPath))
+            {
+                try
+                {
+                    var bytes = await File.ReadAllBytesAsync(uploadedPath, ct);
+                    if (bytes.Length > 0)
+                        return new MemoryStream(bytes);
+                }
+                catch (Exception ex)
+                {
+                    Logger.Warning($"Failed reading uploaded workbook at {uploadedPath} ({ex.Message}), falling back to bundled asset...");
+                }
+            }
+
             try
             {
                 // Packaged assets are not real files on Android, so copy into a seekable MemoryStream
@@ -72,5 +89,8 @@ namespace LedgerAndroid.Src.Services
         {
             return Task.FromResult(true);
         }
+
+        public Task<OperationResult> SendVerificationCodeAsync(string toEmail, string recipientName, string code, CancellationToken ct = default)
+            => SmtpVerificationSender.SendVerificationCodeAsync(toEmail, recipientName, code, ct);
     }
 }

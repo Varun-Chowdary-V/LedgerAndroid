@@ -78,5 +78,8 @@ namespace LedgerAndroid.Src.Services
                 return false;
             }
         }
+
+        public Task<OperationResult> SendVerificationCodeAsync(string toEmail, string recipientName, string code, CancellationToken ct = default)
+            => SmtpVerificationSender.SendVerificationCodeAsync(toEmail, recipientName, code, ct);
     }
 }

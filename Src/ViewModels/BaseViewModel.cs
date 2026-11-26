@@ -10,7 +10,7 @@ public class BaseViewModel : INotifyPropertyChanged
     private bool _isBusy;
     private string? _errorMessage;
 
-    public bool IsBusy
+    public virtual bool IsBusy
     {
         get => _isBusy;
         set

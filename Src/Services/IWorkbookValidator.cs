@@ -4,7 +4,7 @@ using LedgerAndroid.Src.Models;
 
 public interface IWorkbookValidator
 {
-    ValidationResult Validate(Workbook workbook, PaymentStatus paymentStatus);
+    ValidationResult Validate(Workbook workbook, PaymentStatus paymentStatus, bool allowPartialDailySheets = false);
 }
 
 public sealed class ValidationResult
