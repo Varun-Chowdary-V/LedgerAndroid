@@ -3,6 +3,7 @@ using System.Windows.Input;
 using LedgerAndroid.Src.Models;
 using LedgerAndroid.Src.Services;
 using LedgerAndroid.Src.Utility;
+using LedgerAndroid.Src.Views;
 
 namespace LedgerAndroid.Src.ViewModels;
 
@@ -396,28 +397,30 @@ public sealed class AnalyticsViewModel : BaseViewModel, IQueryAttributable
         if (IsBusy)
             return;
 
-        IsBusy = true;
         ErrorMessage = null;
         ExportMessage = null;
         ExportedFilePath = null;
 
         try
         {
-            var result = await _reportExport.ExportAnalyticsReportAsync(
-                HeaderTitle,
-                Period.Description,
-                NetSalesAmount,
-                _totalSalesAmount,
-                _totalSalesCount,
-                _totalReturnsAmount,
-                _totalReturnsCount,
-                _totalAmendmentsAmount,
-                _totalAmendmentsCount,
-                _paidBillsAmount,
-                _paidBillsCount,
-                _notReceivedBillsAmount,
-                _notReceivedBillsCount,
-                SalespersonCards.ToList());
+            var (from, to) = Period.Range;
+            var bounds = await _salesService.GetLedgerDateBoundsAsync(_scopedSalespersonId);
+            var options = await ExportReportModalPage.PromptAsync(
+                from,
+                to,
+                bounds,
+                _viewedSalesperson?.DisplayWithId);
+
+            if (options == null)
+                return;
+
+            IsBusy = true;
+            var result = await ExportReportModalPage.ExecuteExportAsync(
+                _salesService,
+                _reportExport,
+                options,
+                _scopedSalespersonId,
+                _viewedSalesperson?.DisplayWithId);
 
             if (!result.Success)
             {
@@ -435,7 +438,7 @@ public sealed class AnalyticsViewModel : BaseViewModel, IQueryAttributable
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"Failed to export analytics report: {ex.Message}";
+            ErrorMessage = $"Failed to export Excel report: {ex.Message}";
             Logger.Error("ExportAnalyticsAsync failed", ex);
         }
         finally

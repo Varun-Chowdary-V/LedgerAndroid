@@ -101,7 +101,7 @@ public sealed class AuthService : IAuthService
             return 0;
 
         var list = salespeople
-            .Where(sp => sp != null && !sp.IsAdminOnly && !string.IsNullOrWhiteSpace(sp.Id))
+            .Where(sp => sp != null && !sp.IsAdminOnly && IdGenerator.IsValidSalespersonId(sp.Id))
             .ToList();
         if (list.Count == 0)
             return 0;
@@ -328,8 +328,8 @@ public sealed class AuthService : IAuthService
         if (!string.IsNullOrWhiteSpace(normalizedEmail) && (!normalizedEmail.Contains('@') || !normalizedEmail.Contains('.')))
             return OperationResult.Fail("Please enter a valid email address.");
 
-        if (updateRoleAndLink && newRole == Role.Salesperson && string.IsNullOrWhiteSpace(linkedSalespersonId))
-            return OperationResult.Fail("Please select a Salesperson ID for this account.");
+        if (updateRoleAndLink && newRole == Role.Salesperson && !IdGenerator.IsValidSalespersonId(linkedSalespersonId))
+            return OperationResult.Fail("Salesman ID must start with 'SMN' followed by numbers (e.g. SMN00008).");
 
         await _gate.WaitAsync(ct);
         try
@@ -508,8 +508,8 @@ public sealed class AuthService : IAuthService
         if (string.IsNullOrEmpty(password) || password.Length < MinPasswordLength)
             return OperationResult.Fail($"Password must be at least {MinPasswordLength} characters.");
 
-        if (role == Role.Salesperson && string.IsNullOrWhiteSpace(linkedSalespersonId))
-            return OperationResult.Fail("Please select a Salesperson ID for this account.");
+        if (role == Role.Salesperson && !IdGenerator.IsValidSalespersonId(linkedSalespersonId))
+            return OperationResult.Fail("Salesman ID must start with 'SMN' followed by numbers (e.g. SMN00008).");
 
         string trimmedUsername = username.Trim();
         await _gate.WaitAsync(ct);
@@ -594,6 +594,9 @@ public sealed class AuthService : IAuthService
         _users = loaded ?? new List<User>();
         bool changed = loaded == null;
 
+        if (PruneInvalidDummySalespersonAccountsLocked(_users))
+            changed = true;
+
         if (MigrateLegacyDefaultSalesAccountsLocked(_users))
             changed = true;
 
@@ -623,6 +626,19 @@ public sealed class AuthService : IAuthService
             await SaveUsersLockedAsync(_users, ct);
 
         return _users;
+    }
+
+    private static bool PruneInvalidDummySalespersonAccountsLocked(List<User> users)
+    {
+        // Remove dummy numeric-ID / non-SMN salesperson accounts caused by older workbook parses (e.g. 45645, 45664).
+        int removed = users.RemoveAll(u =>
+            u.Role == Role.Salesperson &&
+            !IdGenerator.IsValidSalespersonId(u.LinkedSalespersonId));
+
+        if (removed > 0)
+            Logger.Info($"Removed {removed} invalid non-SMN salesperson account(s) from local store.");
+
+        return removed > 0;
     }
 
     private static bool MigrateLegacyDefaultSalesAccountsLocked(List<User> users)
@@ -686,10 +702,10 @@ public sealed class AuthService : IAuthService
 
         foreach (var sp in salespeople)
         {
-            if (sp == null || sp.IsAdminOnly || string.IsNullOrWhiteSpace(sp.Id))
+            if (sp == null || sp.IsAdminOnly || !IdGenerator.IsValidSalespersonId(sp.Id))
                 continue;
 
-            var spId = sp.Id.Trim().ToUpperInvariant();
+            var spId = IdGenerator.NormalizeSalespersonId(sp.Id);
             if (linkedIds.Add(spId))
                 missing.Add(sp);
         }
@@ -836,10 +852,13 @@ public sealed class AuthService : IAuthService
 
     private static bool MergeUsersByTimestampLocked(List<User> localUsers, IEnumerable<User> remoteUsers)
     {
-        bool changed = false;
+        bool changed = PruneInvalidDummySalespersonAccountsLocked(localUsers);
         foreach (var remote in remoteUsers)
         {
             if (remote == null || string.IsNullOrWhiteSpace(remote.Username))
+                continue;
+
+            if (remote.Role == Role.Salesperson && !IdGenerator.IsValidSalespersonId(remote.LinkedSalespersonId))
                 continue;
 
             var existing = localUsers.FirstOrDefault(u => u.Username.Equals(remote.Username.Trim(), StringComparison.OrdinalIgnoreCase));

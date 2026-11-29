@@ -123,8 +123,6 @@ public sealed class ProfileViewModel : BaseViewModel
 
     public ICommand SaveProfileCommand { get; }
     public ICommand OpenResetPasswordCommand { get; }
-    public ICommand OpenSettingsCommand { get; }
-    public ICommand OpenManageAccountsCommand { get; }
 
     public ProfileViewModel(
         IAuthService authService,
@@ -137,8 +135,6 @@ public sealed class ProfileViewModel : BaseViewModel
 
         SaveProfileCommand = new Command(async () => await SaveProfileAsync());
         OpenResetPasswordCommand = new Command(async () => await Shell.Current.GoToAsync(ResetPasswordViewModel.Route));
-        OpenSettingsCommand = new Command(async () => await Shell.Current.GoToAsync(SettingsViewModel.Route));
-        OpenManageAccountsCommand = new Command(async () => await Shell.Current.GoToAsync(ManageAccountsViewModel.Route));
     }
 
     public async Task LoadProfileAsync()

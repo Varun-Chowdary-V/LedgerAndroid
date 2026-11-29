@@ -5,109 +5,131 @@
              x:Class="LedgerAndroid.Src.Views.PeriodFilterView">
 
     <!-- BindingContext must be a PeriodSelector: <views:PeriodFilterView BindingContext="{Binding Period}" /> -->
-    <Border Padding="14" StrokeShape="RoundRectangle 10">
-        <VerticalStackLayout Spacing="10">
-            <Label Text="Period" Style="{StaticResource SectionTitle}" FontSize="16" />
-
-            <!-- 2x2 symmetric grid prevents label wrapping/truncation across narrow and large phones -->
-            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="8">
-                <Button Grid.Row="0" Grid.Column="0" Text="All Time" Command="{Binding SelectAllTimeCommand}"
-                        FontSize="12" MinimumWidthRequest="0" MinimumHeightRequest="40" Padding="8,6" CornerRadius="8"
-                        VerticalOptions="Fill"
-                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
-                    <Button.Triggers>
-                        <DataTrigger TargetType="Button" Binding="{Binding IsAllTimeMode}" Value="True">
-                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                            <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
-                        </DataTrigger>
-                    </Button.Triggers>
-                </Button>
-                <Button Grid.Row="0" Grid.Column="1" Text="Monthly" Command="{Binding SelectMonthlyCommand}"
-                        FontSize="12" MinimumWidthRequest="0" MinimumHeightRequest="40" Padding="8,6" CornerRadius="8"
-                        VerticalOptions="Fill"
-                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
-                    <Button.Triggers>
-                        <DataTrigger TargetType="Button" Binding="{Binding IsMonthlyMode}" Value="True">
-                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                            <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
-                        </DataTrigger>
-                    </Button.Triggers>
-                </Button>
-                <Button Grid.Row="1" Grid.Column="0" Text="Financial Year" Command="{Binding SelectFinancialYearCommand}"
-                        FontSize="12" MinimumWidthRequest="0" MinimumHeightRequest="40" Padding="8,6" CornerRadius="8"
-                        VerticalOptions="Fill"
-                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
-                    <Button.Triggers>
-                        <DataTrigger TargetType="Button" Binding="{Binding IsFinancialYearMode}" Value="True">
-                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                            <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
-                        </DataTrigger>
-                    </Button.Triggers>
-                </Button>
-                <Button Grid.Row="1" Grid.Column="1" Text="Custom Range" Command="{Binding SelectCustomCommand}"
-                        FontSize="12" MinimumWidthRequest="0" MinimumHeightRequest="40" Padding="8,6" CornerRadius="8"
-                        VerticalOptions="Fill"
-                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
-                    <Button.Triggers>
-                        <DataTrigger TargetType="Button" Binding="{Binding IsCustomMode}" Value="True">
-                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                            <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
-                        </DataTrigger>
-                    </Button.Triggers>
-                </Button>
+    <Border Padding="{OnPlatform Default='12,10', WinUI='12,10'}" StrokeShape="{OnPlatform Default='RoundRectangle 10', WinUI='RoundRectangle 8'}" SizeChanged="OnViewSizeChanged">
+        <VerticalStackLayout Spacing="6">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                <Label Grid.Column="0" Text="Period" Style="{StaticResource SectionTitle}" FontSize="{OnPlatform Default='15', WinUI='14'}" VerticalOptions="Center" />
+                <Label Grid.Column="1" Text="{Binding Description}" Style="{StaticResource CaptionText}" HorizontalTextAlignment="End" LineBreakMode="TailTruncation" MaxLines="1" VerticalOptions="Center" />
             </Grid>
 
-            <!-- Monthly: only months with >= 1 record -->
-            <views:SearchablePickerView IsVisible="{Binding ShowMonthlyPicker}"
-                                        ItemsSource="{Binding MonthOptions}"
-                                        ItemDisplayProperty="Label"
-                                        SelectedItem="{Binding SelectedMonth}"
-                                        Title="Select month..."
-                                        SearchPlaceholder="Search month or year..." />
+            <!-- Vertically scrollable rounded-pill period items + inline/stacked selector -->
+            <Grid x:Name="PeriodLayoutGrid" ColumnDefinitions="*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="0">
+                <Grid.Resources>
+                    <Style x:Key="PeriodChip" TargetType="Button">
+                        <Setter Property="FontSize" Value="{OnPlatform Default='11', WinUI='12'}" />
+                        <Setter Property="HeightRequest" Value="{OnPlatform Default='36', WinUI='38'}" />
+                        <Setter Property="MinimumHeightRequest" Value="0" />
+                        <Setter Property="MinimumWidthRequest" Value="0" />
+                        <Setter Property="Padding" Value="{OnPlatform Default='12,0', WinUI='14,0'}" />
+                        <Setter Property="CornerRadius" Value="18" />
+                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}" />
+                        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
+                    </Style>
+                </Grid.Resources>
 
-            <Label IsVisible="{Binding ShowNoMonthsMessage}"
-                   Text="No months with records"
-                   Style="{StaticResource CaptionText}" />
+                <ScrollView x:Name="PeriodButtonsScroll"
+                Grid.Row="0" Grid.Column="0"
+                Orientation="Horizontal"
+                HorizontalScrollBarVisibility="Never"
+                VerticalOptions="Start">
+                    <HorizontalStackLayout x:Name="PeriodButtonsFlex" Spacing="6" Padding="0,2">
 
-            <!-- Financial year: current + previous FYs -->
-            <views:SearchablePickerView IsVisible="{Binding IsFinancialYearMode}"
-                                        ItemsSource="{Binding FinancialYearOptions}"
-                                        ItemDisplayProperty="Label"
-                                        SelectedItem="{Binding SelectedFinancialYear}"
-                                        Title="Select financial year..."
-                                        SearchPlaceholder="Search financial year..." />
+                        <Button x:Name="AllTimeBtn" Text="All Time" Style="{StaticResource PeriodChip}"
+                    Command="{Binding SelectAllTimeCommand}">
+                            <Button.Triggers>
+                                <DataTrigger TargetType="Button" Binding="{Binding IsAllTimeMode}" Value="True">
+                                    <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                    <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
+                                </DataTrigger>
+                            </Button.Triggers>
+                        </Button>
 
-            <!-- Custom: From / To -->
-            <VerticalStackLayout IsVisible="{Binding IsCustomMode}" Spacing="8">
-                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
-                    <VerticalStackLayout Grid.Column="0">
-                        <Label Text="From" FontSize="12" TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray300}}" />
-                        <DatePicker Date="{Binding CustomFrom}" Format="dd MMM yy" FontSize="13"
-                                    BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                        <Button x:Name="MonthlyBtn" Text="Monthly" Style="{StaticResource PeriodChip}"
+                    Command="{Binding SelectMonthlyCommand}">
+                            <Button.Triggers>
+                                <DataTrigger TargetType="Button" Binding="{Binding IsMonthlyMode}" Value="True">
+                                    <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                    <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
+                                </DataTrigger>
+                            </Button.Triggers>
+                        </Button>
+
+                        <Button x:Name="FyBtn" Text="Financial Year" Style="{StaticResource PeriodChip}"
+                    Command="{Binding SelectFinancialYearCommand}">
+                            <Button.Triggers>
+                                <DataTrigger TargetType="Button" Binding="{Binding IsFinancialYearMode}" Value="True">
+                                    <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                    <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
+                                </DataTrigger>
+                            </Button.Triggers>
+                        </Button>
+
+                        <Button x:Name="CustomBtn" Text="Custom Range" Style="{StaticResource PeriodChip}"
+                    Command="{Binding SelectCustomCommand}">
+                            <Button.Triggers>
+                                <DataTrigger TargetType="Button" Binding="{Binding IsCustomMode}" Value="True">
+                                    <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                    <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
+                                </DataTrigger>
+                            </Button.Triggers>
+                        </Button>
+
+                    </HorizontalStackLayout>
+                </ScrollView>
+
+                <!-- Active mode secondary controls -->
+                <VerticalStackLayout x:Name="SecondaryControlsHost"
+                                     Grid.Row="1" Grid.Column="0"
+                                     Margin="0,6,0,0"
+                                     Spacing="6"
+                                     VerticalOptions="Center"
+                                     IsVisible="{Binding IsAllTimeMode, Converter={StaticResource InverseBoolConverter}}">
+                    <views:SearchablePickerView IsVisible="{Binding ShowMonthlyPicker}"
+                                                ItemsSource="{Binding MonthOptions}"
+                                                ItemDisplayProperty="Label"
+                                                SelectedItem="{Binding SelectedMonth}"
+                                                Title="Select month..."
+                                                SearchPlaceholder="Search month or year..." />
+
+                    <Label IsVisible="{Binding ShowNoMonthsMessage}"
+                           Text="No months with records"
+                           Style="{StaticResource CaptionText}" />
+
+                    <views:SearchablePickerView IsVisible="{Binding IsFinancialYearMode}"
+                                                ItemsSource="{Binding FinancialYearOptions}"
+                                                ItemDisplayProperty="Label"
+                                                SelectedItem="{Binding SelectedFinancialYear}"
+                                                Title="Select financial year..."
+                                                SearchPlaceholder="Search financial year..." />
+
+                    <VerticalStackLayout IsVisible="{Binding IsCustomMode}" Spacing="6">
+                        <Grid x:Name="CustomDatesGrid" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="6">
+                            <VerticalStackLayout Grid.Row="0" Grid.Column="0">
+                                <Label Text="From" FontSize="11" TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray300}}" />
+                                <DatePicker Date="{Binding CustomFrom}" Format="dd MMM yy" FontSize="12"
+                                            BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                            </VerticalStackLayout>
+                            <VerticalStackLayout Grid.Row="0" Grid.Column="1">
+                                <Label Text="To" FontSize="11" TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray300}}" />
+                                <DatePicker Date="{Binding CustomTo}" Format="dd MMM yy" FontSize="12"
+                                            BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                            </VerticalStackLayout>
+                            <Button x:Name="CustomApplyButton"
+                                    Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2"
+                                    Text="Apply"
+                                    Style="{StaticResource CompactButtonStyle}"
+                                    Command="{Binding ApplyCustomRangeCommand}"
+                                    VerticalOptions="End"
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                    TextColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource PrimaryDarkText}}" />
+                        </Grid>
+                        <Label Text="{Binding ValidationMessage}"
+                               TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
+                               FontSize="12"
+                               IsVisible="{Binding HasValidationMessage}" />
                     </VerticalStackLayout>
-                    <VerticalStackLayout Grid.Column="1">
-                        <Label Text="To" FontSize="12" TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray300}}" />
-                        <DatePicker Date="{Binding CustomTo}" Format="dd MMM yy" FontSize="13"
-                                    BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
-                    </VerticalStackLayout>
-                </Grid>
-                <Button Text="Apply"
-                        Command="{Binding ApplyCustomRangeCommand}"
-                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                        TextColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource PrimaryDarkText}}"
-                        FontAttributes="Bold" />
-                <Label Text="{Binding ValidationMessage}"
-                       TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
-                       FontSize="12"
-                       IsVisible="{Binding HasValidationMessage}" />
-            </VerticalStackLayout>
-
-            <Label Text="{Binding Description}"
-                   Style="{StaticResource CaptionText}" />
+                </VerticalStackLayout>
+            </Grid>
         </VerticalStackLayout>
     </Border>
 </ContentView>

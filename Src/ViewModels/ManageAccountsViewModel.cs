@@ -317,15 +317,16 @@ public sealed class ManageAccountsViewModel : BaseViewModel
                 return;
             }
 
-            // Ensure workbook-discovered salespeople (e.g. SMN00008, SMN00009) are also registered.
+            // Ensure valid workbook-discovered salespeople (SMN...) are registered; ignore any invalid/dummy numeric IDs.
             var workbookCards = await _salesService.GetSalespersonSummariesAsync(new SalesFilter());
             foreach (var card in workbookCards)
             {
-                if (!string.IsNullOrWhiteSpace(card.Id) && _aliasService.GetSalespersonById(card.Id) == null)
+                var validId = Utility.IdGenerator.NormalizeSalespersonId(card.Id);
+                if (!string.IsNullOrEmpty(validId) && _aliasService.GetSalespersonById(validId) == null)
                 {
                     _aliasService.AddSalesperson(new Salesperson
                     {
-                        Id = card.Id.Trim().ToUpperInvariant(),
+                        Id = validId,
                         DisplayName = card.DisplayName
                     });
                 }

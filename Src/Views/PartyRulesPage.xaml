@@ -7,9 +7,9 @@
              x:DataType="viewmodels:PartyRulesViewModel"
              Title="Party PO / GRN Rules">
 
-    <ScrollView x:Name="PageScrollView" SizeChanged="OnPageSizeChanged">
-        <VerticalStackLayout x:Name="RootLayout" Padding="16" Spacing="14" MaximumWidthRequest="1480" HorizontalOptions="Fill">
-
+    <Grid RowDefinitions="Auto,*">
+        <!-- Fixed Header & Pinned Status Banner (always visible regardless of scroll position) -->
+        <VerticalStackLayout Grid.Row="0" Padding="16,16,16,8" Spacing="10" MaximumWidthRequest="1480" HorizontalOptions="Fill">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                 <Label Grid.Column="0"
                        Text="Party PO / GRN Rules"
@@ -34,19 +34,41 @@
                     BackgroundColor="{AppThemeBinding Light={StaticResource PaidContainer}, Dark={StaticResource PaidContainerDark}}"
                     Stroke="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}"
                     IsVisible="{Binding SuccessMessage, Converter={StaticResource StringIsNotNullOrEmptyConverter}}">
-                <Label Text="{Binding SuccessMessage}"
-                       TextColor="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}"
-                       FontFamily="OpenSansSemibold" FontSize="13" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <Label Grid.Column="0"
+                           Text="{Binding SuccessMessage}"
+                           TextColor="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}"
+                           FontFamily="OpenSansSemibold" FontSize="13" LineBreakMode="WordWrap" VerticalOptions="Center" />
+                    <Button Grid.Column="1" Text="OK"
+                            Style="{StaticResource CompactButtonStyle}"
+                            Command="{Binding DismissStatusCommand}"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}"
+                            TextColor="{StaticResource TextOnPrimary}"
+                            VerticalOptions="Center" />
+                </Grid>
             </Border>
 
             <Border Padding="12" StrokeShape="RoundRectangle 10"
                     BackgroundColor="{AppThemeBinding Light={StaticResource DangerContainer}, Dark={StaticResource DangerContainerDark}}"
                     Stroke="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
                     IsVisible="{Binding StatusErrorMessage, Converter={StaticResource StringIsNotNullOrEmptyConverter}}">
-                <Label Text="{Binding StatusErrorMessage}"
-                       TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
-                       FontFamily="OpenSansSemibold" FontSize="13" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <Label Grid.Column="0"
+                           Text="{Binding StatusErrorMessage}"
+                           TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
+                           FontFamily="OpenSansSemibold" FontSize="13" LineBreakMode="WordWrap" VerticalOptions="Center" />
+                    <Button Grid.Column="1" Text="Dismiss"
+                            Style="{StaticResource CompactButtonStyle}"
+                            Command="{Binding DismissStatusCommand}"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
+                            TextColor="{StaticResource TextOnPrimary}"
+                            VerticalOptions="Center" />
+                </Grid>
             </Border>
+        </VerticalStackLayout>
+
+        <ScrollView Grid.Row="1" x:Name="PageScrollView" SizeChanged="OnPageSizeChanged">
+            <VerticalStackLayout x:Name="RootLayout" Padding="16,4,16,16" Spacing="14" MaximumWidthRequest="1480" HorizontalOptions="Fill">
 
             <!-- Responsive Split Workspace: Side-by-Side on Windows Desktop, Stacked on Phone -->
             <Grid x:Name="RulesSplitGrid"
@@ -65,11 +87,11 @@
                                    Style="{StaticResource CaptionText}" />
 
                             <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="8">
+                                <Grid.Resources>
+                                    <Style TargetType="Button" BasedOn="{StaticResource CompactButtonStyle}" />
+                                </Grid.Resources>
                                 <Button Grid.Row="0" Grid.Column="0" Text="Excel GRN Flag"
-                                        Command="{Binding SetDefaultOtherCommand}" CommandParameter="Excel"
-                                        FontSize="11" MinimumWidthRequest="0" Padding="8,8"
-                                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
+                                        Command="{Binding SetDefaultOtherCommand}" CommandParameter="Excel">
                                     <Button.Triggers>
                                         <DataTrigger TargetType="Button" Binding="{Binding IsOtherExcel}" Value="True">
                                             <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
@@ -78,10 +100,7 @@
                                     </Button.Triggers>
                                 </Button>
                                 <Button Grid.Row="0" Grid.Column="1" Text="Only GRN Required"
-                                        Command="{Binding SetDefaultOtherCommand}" CommandParameter="GrnOnly"
-                                        FontSize="11" MinimumWidthRequest="0" Padding="8,8"
-                                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
+                                        Command="{Binding SetDefaultOtherCommand}" CommandParameter="GrnOnly">
                                     <Button.Triggers>
                                         <DataTrigger TargetType="Button" Binding="{Binding IsOtherGrnOnly}" Value="True">
                                             <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
@@ -90,10 +109,7 @@
                                     </Button.Triggers>
                                 </Button>
                                 <Button Grid.Row="1" Grid.Column="0" Text="PO &amp; GRN Required"
-                                        Command="{Binding SetDefaultOtherCommand}" CommandParameter="PoGrn"
-                                        FontSize="11" MinimumWidthRequest="0" Padding="8,8"
-                                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
+                                        Command="{Binding SetDefaultOtherCommand}" CommandParameter="PoGrn">
                                     <Button.Triggers>
                                         <DataTrigger TargetType="Button" Binding="{Binding IsOtherPoGrn}" Value="True">
                                             <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
@@ -102,10 +118,7 @@
                                     </Button.Triggers>
                                 </Button>
                                 <Button Grid.Row="1" Grid.Column="1" Text="No PO / GRN Needed"
-                                        Command="{Binding SetDefaultOtherCommand}" CommandParameter="None"
-                                        FontSize="11" MinimumWidthRequest="0" Padding="8,8"
-                                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
+                                        Command="{Binding SetDefaultOtherCommand}" CommandParameter="None">
                                     <Button.Triggers>
                                         <DataTrigger TargetType="Button" Binding="{Binding IsOtherNotRequired}" Value="True">
                                             <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
@@ -135,7 +148,8 @@
                                                            TextColor="{AppThemeBinding Light={StaticResource PendingText}, Dark={StaticResource PendingTextDark}}" />
                                                 </VerticalStackLayout>
                                                 <Button Grid.Column="1" Text="Remove"
-                                                        FontSize="11" MinimumWidthRequest="0" Padding="10,6" VerticalOptions="Center"
+                                                        Style="{StaticResource CompactButtonStyle}"
+                                                        VerticalOptions="Center"
                                                         BackgroundColor="{AppThemeBinding Light={StaticResource DangerContainer}, Dark={StaticResource DangerContainerDark}}"
                                                         TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
                                                         Command="{Binding Source={RelativeSource AncestorType={x:Type viewmodels:PartyRulesViewModel}}, Path=RemoveOverrideCommand}"
@@ -149,29 +163,34 @@
                     </Border>
                 </VerticalStackLayout>
 
-                <!-- Searchable Party Chains (All Locations Despite Branch) -->
+                <!-- Searchable Party Chains (Pinned search bar + scrollable inner chain items) -->
                 <Border x:Name="ChainRulesCard" Grid.Row="1" Grid.Column="0" Padding="14" StrokeShape="RoundRectangle 12" VerticalOptions="Start">
-                    <VerticalStackLayout Spacing="10">
-                        <Label Text="Party Chain Rules (All Locations)" Style="{StaticResource CardTitle}" FontSize="15" />
+                    <Grid RowDefinitions="Auto,Auto" RowSpacing="10">
+                        <VerticalStackLayout Grid.Row="0" Spacing="8">
+                            <VerticalStackLayout Spacing="2">
+                                <Label Text="Party Chain Rules (All Locations)" Style="{StaticResource CardTitle}" FontSize="15" />
+                                <Label Text="Sorted by: PO + GRN first, then GRN Only, then others." Style="{StaticResource CaptionText}" FontSize="11" />
+                            </VerticalStackLayout>
 
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                            <Entry Grid.Column="0"
-                                   Text="{Binding SearchQuery}"
-                                   Placeholder="Search Ratnadeep, Vijetha, More, DMart..."
-                                   ClearButtonVisibility="WhileEditing"
-                                   BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
-                            <Button Grid.Column="1"
-                                    Text="Clear"
-                                    Command="{Binding ClearSearchCommand}"
-                                    IsVisible="{Binding HasSearchQuery}"
-                                    FontSize="12"
-                                    MinimumWidthRequest="0"
-                                    Padding="12,8"
-                                    BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                    TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
-                        </Grid>
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <Entry Grid.Column="0"
+                                       Text="{Binding SearchQuery}"
+                                       Placeholder="Search Ratnadeep, Vijetha, More, DMart..."
+                                       ClearButtonVisibility="WhileEditing"
+                                       BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                                <Button Grid.Column="1"
+                                        Text="Clear"
+                                        Style="{StaticResource CompactButtonStyle}"
+                                        Command="{Binding ClearSearchCommand}"
+                                        IsVisible="{Binding HasSearchQuery}"
+                                        VerticalOptions="Center" />
+                            </Grid>
+                        </VerticalStackLayout>
 
-                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding Groups}" Spacing="10">
+                        <ScrollView Grid.Row="1"
+                                    MaximumHeightRequest="{OnPlatform Default='420', WinUI='520'}"
+                                    VerticalScrollBarVisibility="Default">
+                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Groups}" Spacing="10">
                             <BindableLayout.ItemTemplate>
                                 <DataTemplate x:DataType="viewmodels:PartyGroupRuleRow">
                                     <Border Padding="12" StrokeShape="RoundRectangle 10"
@@ -185,11 +204,10 @@
                                                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
                                             </VerticalStackLayout>
                                             <Grid ColumnDefinitions="*,*,*" ColumnSpacing="6">
+                                                <Grid.Resources>
+                                                    <Style TargetType="Button" BasedOn="{StaticResource CompactButtonStyle}" />
+                                                </Grid.Resources>
                                                 <Button Grid.Column="0" Text="PO + GRN"
-                                                        FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="36" Padding="6,6"
-                                                        VerticalOptions="Fill"
-                                                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"
                                                         Command="{Binding Source={RelativeSource AncestorType={x:Type viewmodels:PartyRulesViewModel}}, Path=SetGroupPoGrnCommand}"
                                                         CommandParameter="{Binding .}">
                                                     <Button.Triggers>
@@ -200,10 +218,6 @@
                                                     </Button.Triggers>
                                                 </Button>
                                                 <Button Grid.Column="1" Text="GRN Only"
-                                                        FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="36" Padding="6,6"
-                                                        VerticalOptions="Fill"
-                                                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"
                                                         Command="{Binding Source={RelativeSource AncestorType={x:Type viewmodels:PartyRulesViewModel}}, Path=SetGroupGrnOnlyCommand}"
                                                         CommandParameter="{Binding .}">
                                                     <Button.Triggers>
@@ -214,10 +228,6 @@
                                                     </Button.Triggers>
                                                 </Button>
                                                 <Button Grid.Column="2" Text="Not Needed"
-                                                        FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="36" Padding="6,6"
-                                                        VerticalOptions="Fill"
-                                                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"
                                                         Command="{Binding Source={RelativeSource AncestorType={x:Type viewmodels:PartyRulesViewModel}}, Path=SetGroupNotNeededCommand}"
                                                         CommandParameter="{Binding .}">
                                                     <Button.Triggers>
@@ -232,11 +242,13 @@
                                     </Border>
                                 </DataTemplate>
                             </BindableLayout.ItemTemplate>
-                        </VerticalStackLayout>
-                    </VerticalStackLayout>
+                            </VerticalStackLayout>
+                        </ScrollView>
+                    </Grid>
                 </Border>
             </Grid>
 
         </VerticalStackLayout>
-    </ScrollView>
+        </ScrollView>
+    </Grid>
 </ContentPage>

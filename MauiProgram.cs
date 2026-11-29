@@ -76,7 +76,6 @@ public static class MauiProgram
             s.GetRequiredService<IAliasService>().GetAllSalespeople(),
             s.GetRequiredService<ICloudHubService>()));
         builder.Services.AddSingleton<ISessionService, SessionServiceImpl>();
-        builder.Services.AddSingleton<IDeviceLockService, DeviceLockService>();
         builder.Services.AddSingleton<IReportExportService, ReportExportService>();
 
         builder.Services.AddTransient<MainPage>();

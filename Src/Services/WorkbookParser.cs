@@ -60,8 +60,87 @@ public sealed class WorkbookParser : IWorkbookParser
     private static IXLWorksheet? GetSheet(XLWorkbook workbook, string name) =>
         workbook.TryGetWorksheet(name, out var sheet) ? sheet : null;
 
+    private sealed class HeaderCell
+    {
+        public required int Column { get; init; }
+        public required string Upper { get; init; }
+        public required string Compact { get; init; }
+    }
+
+    private static List<HeaderCell> ReadHeaderRow(IXLWorksheet sheet, int row)
+    {
+        var rowObj = sheet.Row(row);
+        var lastCell = rowObj.LastCellUsed();
+        var headers = new List<HeaderCell>();
+        if (lastCell == null)
+            return headers;
+
+        int maxCol = Math.Max(lastCell.Address.ColumnNumber, 19);
+        for (int c = 1; c <= maxCol; c++)
+        {
+            var raw = sheet.Cell(row, c).GetString();
+            if (string.IsNullOrWhiteSpace(raw))
+                continue;
+
+            var upper = raw.Trim().ToUpperInvariant();
+            var compact = new string(upper.Where(char.IsLetterOrDigit).ToArray());
+            headers.Add(new HeaderCell
+            {
+                Column = c,
+                Upper = upper,
+                Compact = compact
+            });
+        }
+        return headers;
+    }
+
+    private static int FindHeaderRow(IXLWorksheet sheet, params string[] expectedTokens)
+    {
+        var lastRow = sheet.LastRowUsed();
+        if (lastRow == null)
+            return 1;
+
+        int maxScan = Math.Min(5, lastRow.RowNumber());
+        for (int r = 1; r <= maxScan; r++)
+        {
+            var headers = ReadHeaderRow(sheet, r);
+            int matches = headers.Count(h => expectedTokens.Any(tok => h.Compact.Contains(tok, StringComparison.Ordinal)));
+            if (matches >= 2)
+                return r;
+        }
+        return 1;
+    }
+
+    private static int FindCol(IReadOnlyList<HeaderCell> headers, int fallbackCol, params Func<HeaderCell, bool>[] matchers)
+    {
+        foreach (var matcher in matchers)
+        {
+            var hit = headers.FirstOrDefault(matcher);
+            if (hit != null)
+                return hit.Column;
+        }
+        return fallbackCol;
+    }
+
+    private static bool IsSalespersonIdHeader(HeaderCell h) =>
+        h.Upper == "ID" ||
+        h.Upper.Contains("SALESPERSON ID") ||
+        h.Upper.Contains("SALESMAN ID") ||
+        h.Upper.Contains("SP ID") ||
+        h.Upper.Contains("SMN ID") ||
+        (h.Upper.Contains("ID") &&
+         (h.Compact.Contains("SALESPERSON") || h.Compact.Contains("SALESMAN") || h.Compact.Contains("EMP") || h.Compact.Contains("SPID") || h.Compact.Contains("SMN")));
+
+    private static XLCellValue GetCellValue(IXLWorksheet sheet, int row, int col) =>
+        col > 0 ? sheet.Cell(row, col).Value : Blank.Value;
+
+    private static string GetCellString(IXLWorksheet sheet, int row, int col) =>
+        col > 0 ? sheet.Cell(row, col).GetString() : string.Empty;
+
     private sealed class SalesColumnMap
     {
+        public int HeaderRow { get; init; } = 1;
+        public int DataStartRow => HeaderRow + 1;
         public int MonthCol { get; init; } = 1;
         public int SalespersonNameCol { get; init; } = 2;
         public int SalespersonIdCol { get; init; } = 3; // 0 if not present
@@ -83,35 +162,94 @@ public sealed class WorkbookParser : IWorkbookParser
 
         public static SalesColumnMap Detect(IXLWorksheet sheet)
         {
-            // Check if column 3 (C) has "ID" in header
-            var col3Header = sheet.Cell(1, 3).GetString().Trim().ToUpperInvariant();
-            if (col3Header.Contains("ID"))
-            {
-                // Standard 19-column layout with explicit Salesperson ID column
-                return new SalesColumnMap();
-            }
+            var headerRow = FindHeaderRow(sheet, "MONTH", "SALESPERSON", "BILL", "PARTY", "NETSALES");
+            var headers = ReadHeaderRow(sheet, headerRow);
+            var spIdCol = FindCol(headers, 0, IsSalespersonIdHeader);
+            int offset = spIdCol > 0 ? 0 : -1;
 
-            // Fallback 18-column layout (e.g. Sales sheet where col 3 is Bill Date)
             return new SalesColumnMap
             {
-                MonthCol = 1,
-                SalespersonNameCol = 2,
-                SalespersonIdCol = 0, // extracted from SalespersonName
-                BillDateCol = 3,
-                BillRefNoCol = 4,
-                PartyNameCol = 5,
-                NetSalesCol = 6,
-                CrAdjCol = 7,
-                DeliveryStatusCol = 8,
-                GrnRequiredCol = 9,
-                GrnNumberCol = 10,
-                GrnDateCol = 11,
-                GrnAmountCol = 12,
-                PoNumberCol = 13,
-                PaymentDateCol = 14,
-                PaymentAmountCol = 15,
-                DamageCol = 16,
-                RemarksCol = 17
+                HeaderRow = headerRow,
+                MonthCol = FindCol(headers, 1, h => h.Compact.Contains("MONTH")),
+                SalespersonNameCol = FindCol(headers, 2, h => !IsSalespersonIdHeader(h) && (h.Compact.Contains("SALESPERSON") || h.Compact.Contains("SALESMAN"))),
+                SalespersonIdCol = spIdCol,
+                BillDateCol = FindCol(headers, 4 + offset, h => h.Compact.Contains("BILLDATE"), h => h.Upper.Contains("DATE") && !h.Upper.Contains("GRN") && !h.Upper.Contains("PAY")),
+                BillRefNoCol = FindCol(headers, 5 + offset, h => h.Compact.Contains("BILLREF"), h => h.Compact.Contains("REFNO"), h => h.Compact.Contains("BILLNO"), h => h.Compact.Contains("INVOICE")),
+                PartyNameCol = FindCol(headers, 6 + offset, h => h.Compact.Contains("PARTYNAME"), h => h.Upper.Contains("PARTY") && !h.Compact.Contains("PARTYID") && !h.Compact.Contains("GROUP"), h => h.Upper.Contains("CUSTOMER")),
+                NetSalesCol = FindCol(headers, 7 + offset, h => h.Compact.Contains("NETSALES"), h => h.Compact.Contains("NETAMOUNT")),
+                CrAdjCol = FindCol(headers, 8 + offset, h => h.Compact.Contains("CRADJ"), h => h.Compact.Contains("CREDITADJ")),
+                DeliveryStatusCol = FindCol(headers, 9 + offset, h => h.Upper.Contains("DELIVER")),
+                GrnRequiredCol = FindCol(headers, 10 + offset, h => h.Compact.Contains("GRNREQ"), h => h.Compact.Contains("REQUIREMENT")),
+                GrnNumberCol = FindCol(headers, 11 + offset, h => h.Compact.Contains("GRNNUMBER"), h => h.Compact.Contains("GRNNO")),
+                GrnDateCol = FindCol(headers, 12 + offset, h => h.Compact.Contains("GRNDATE")),
+                GrnAmountCol = FindCol(headers, 13 + offset, h => h.Compact.Contains("GRNAMOUNT"), h => h.Compact.Contains("GRNAMT")),
+                PoNumberCol = FindCol(headers, 14 + offset, h => h.Compact.Contains("PONUMBER"), h => h.Compact.Contains("PONO")),
+                PaymentDateCol = FindCol(headers, 15 + offset, h => h.Compact.Contains("PAYMENTDATE"), h => h.Compact.Contains("PAYDATE")),
+                PaymentAmountCol = FindCol(headers, 16 + offset, h => h.Compact.Contains("PAYMENTAMOUNT"), h => h.Compact.Contains("PAYMENTAMT"), h => h.Upper == "AMOUNT" || h.Upper == "AMT", h => h.Upper.Contains("AMOUNT") && !h.Upper.Contains("GRN") && !h.Upper.Contains("NET")),
+                DamageCol = FindCol(headers, 17 + offset, h => h.Upper.Contains("DAMAGE"), h => h.Upper.Contains("DMG")),
+                RemarksCol = FindCol(headers, 18 + offset, h => h.Upper.Contains("REMARK"))
+            };
+        }
+    }
+
+    private sealed class ReturnColumnMap
+    {
+        public int HeaderRow { get; init; } = 1;
+        public int DataStartRow => HeaderRow + 1;
+        public int MonthCol { get; init; } = SheetColumns.ReturnMonth + 1;
+        public int SalespersonNameCol { get; init; } = SheetColumns.ReturnSalespersonName + 1;
+        public int SalespersonIdCol { get; init; } = SheetColumns.ReturnSalespersonId + 1; // 0 if not present
+        public int BillDateCol { get; init; } = SheetColumns.ReturnBillDate + 1;
+        public int BillRefNoCol { get; init; } = SheetColumns.ReturnBillRefNo + 1;
+        public int PartyNameCol { get; init; } = SheetColumns.ReturnPartyName + 1;
+        public int NetSalesCol { get; init; } = SheetColumns.ReturnNetSales + 1;
+        public int ReasonCol { get; init; } = SheetColumns.ReturnReason + 1;
+
+        public static ReturnColumnMap Detect(IXLWorksheet sheet)
+        {
+            var headerRow = FindHeaderRow(sheet, "MONTH", "SALESPERSON", "BILL", "PARTY", "REASON");
+            var headers = ReadHeaderRow(sheet, headerRow);
+            var spIdCol = FindCol(headers, 0, IsSalespersonIdHeader);
+            int offset = spIdCol > 0 ? 0 : -1;
+
+            return new ReturnColumnMap
+            {
+                HeaderRow = headerRow,
+                MonthCol = FindCol(headers, 1, h => h.Compact.Contains("MONTH")),
+                SalespersonNameCol = FindCol(headers, 2, h => !IsSalespersonIdHeader(h) && (h.Compact.Contains("SALESPERSON") || h.Compact.Contains("SALESMAN"))),
+                SalespersonIdCol = spIdCol,
+                BillDateCol = FindCol(headers, 4 + offset, h => h.Compact.Contains("BILLDATE"), h => h.Compact.Contains("RETURNDATE"), h => h.Upper.Contains("DATE")),
+                BillRefNoCol = FindCol(headers, 5 + offset, h => h.Compact.Contains("BILLREF"), h => h.Compact.Contains("REFNO"), h => h.Compact.Contains("BILLNO")),
+                PartyNameCol = FindCol(headers, 6 + offset, h => h.Compact.Contains("PARTYNAME"), h => h.Upper.Contains("PARTY") && !h.Compact.Contains("PARTYID"), h => h.Upper.Contains("CUSTOMER")),
+                NetSalesCol = FindCol(headers, 7 + offset, h => h.Compact.Contains("NETSALES"), h => h.Compact.Contains("NETAMOUNT"), h => h.Upper.Contains("AMOUNT")),
+                ReasonCol = FindCol(headers, 8 + offset, h => h.Upper.Contains("REASON"), h => h.Upper.Contains("REMARK"))
+            };
+        }
+    }
+
+    private sealed class AmendmentColumnMap
+    {
+        public int HeaderRow { get; init; } = 2;
+        public int DataStartRow => HeaderRow + 1;
+        public int BillDateCol { get; init; } = SheetColumns.AmendmentBillDate + 1;
+        public int BillRefNoCol { get; init; } = SheetColumns.AmendmentBillRefNo + 1;
+        public int PartyNameCol { get; init; } = SheetColumns.AmendmentPartyName + 1;
+        public int NetSalesCol { get; init; } = SheetColumns.AmendmentNetSales + 1;
+        public int AmendmentCol { get; init; } = SheetColumns.AmendmentText + 1;
+
+        public static AmendmentColumnMap Detect(IXLWorksheet sheet)
+        {
+            var headerRow = FindHeaderRow(sheet, "BILLDATE", "BILLREF", "PARTY", "NETSALES", "AMIND", "AMEND");
+            var headers = ReadHeaderRow(sheet, headerRow);
+
+            return new AmendmentColumnMap
+            {
+                HeaderRow = headerRow,
+                BillDateCol = FindCol(headers, SheetColumns.AmendmentBillDate + 1, h => h.Compact.Contains("BILLDATE"), h => h.Upper.Contains("DATE")),
+                BillRefNoCol = FindCol(headers, SheetColumns.AmendmentBillRefNo + 1, h => h.Compact.Contains("BILLREF"), h => h.Compact.Contains("REFNO"), h => h.Compact.Contains("BILLNO")),
+                PartyNameCol = FindCol(headers, SheetColumns.AmendmentPartyName + 1, h => h.Compact.Contains("PARTYNAME"), h => h.Upper.Contains("PARTY") && !h.Compact.Contains("PARTYID"), h => h.Upper.Contains("CUSTOMER")),
+                NetSalesCol = FindCol(headers, SheetColumns.AmendmentNetSales + 1, h => h.Compact.Contains("NETSALES"), h => h.Compact.Contains("NETAMOUNT"), h => h.Upper.Contains("AMOUNT")),
+                AmendmentCol = FindCol(headers, SheetColumns.AmendmentText + 1, h => h.Upper.Contains("AMIND"), h => h.Upper.Contains("AMEND"))
             };
         }
     }
@@ -139,8 +277,7 @@ public sealed class WorkbookParser : IWorkbookParser
         var colMap = SalesColumnMap.Detect(sheet);
         var list = new List<Sale>(rowCount > 0 ? rowCount - 1 : 0);
 
-        // Skip header row (row 1), start from row 2
-        for (int row = 2; row <= rowCount; row++)
+        for (int row = colMap.DataStartRow; row <= rowCount; row++)
         {
             ct.ThrowIfCancellationRequested();
 
@@ -156,32 +293,33 @@ public sealed class WorkbookParser : IWorkbookParser
     {
         try
         {
-            var month = sheet.Cell(row, cols.MonthCol).GetString();
-            var salespersonRaw = sheet.Cell(row, cols.SalespersonNameCol).GetString();
-            var salespersonId = cols.SalespersonIdCol > 0 ? sheet.Cell(row, cols.SalespersonIdCol).GetString().Trim() : string.Empty;
+            var month = GetCellString(sheet, row, cols.MonthCol);
+            var salespersonRaw = GetCellString(sheet, row, cols.SalespersonNameCol);
+            var rawSpId = GetCellString(sheet, row, cols.SalespersonIdCol).Trim();
+            var salespersonId = IdGenerator.NormalizeSalespersonId(rawSpId);
 
             if (string.IsNullOrWhiteSpace(salespersonId))
             {
                 salespersonId = IdGenerator.ExtractSalespersonId(salespersonRaw);
             }
 
-            var billDateObj = sheet.Cell(row, cols.BillDateCol).Value;
-            var billRefNo = sheet.Cell(row, cols.BillRefNoCol).GetString();
-            var partyNameRaw = sheet.Cell(row, cols.PartyNameCol).GetString();
-            var netSalesObj = sheet.Cell(row, cols.NetSalesCol).Value;
-            var crAdjObj = sheet.Cell(row, cols.CrAdjCol).Value;
-            var deliveryStatusRaw = sheet.Cell(row, cols.DeliveryStatusCol).GetString();
-            var grnRequiredRaw = sheet.Cell(row, cols.GrnRequiredCol).GetString();
-            var grnNumber = sheet.Cell(row, cols.GrnNumberCol).GetString();
-            var grnDateObj = sheet.Cell(row, cols.GrnDateCol).Value;
-            var grnAmountObj = sheet.Cell(row, cols.GrnAmountCol).Value;
-            var poNumber = sheet.Cell(row, cols.PoNumberCol).GetString();
-            var paymentDateObj = sheet.Cell(row, cols.PaymentDateCol).Value;
-            var paymentAmountObj = sheet.Cell(row, cols.PaymentAmountCol).Value;
-            var damageObj = sheet.Cell(row, cols.DamageCol).Value;
-            var remarks = sheet.Cell(row, cols.RemarksCol).GetString();
+            var billDateObj = GetCellValue(sheet, row, cols.BillDateCol);
+            var billRefNo = GetCellString(sheet, row, cols.BillRefNoCol);
+            var partyNameRaw = GetCellString(sheet, row, cols.PartyNameCol);
+            var netSalesObj = GetCellValue(sheet, row, cols.NetSalesCol);
+            var crAdjObj = GetCellValue(sheet, row, cols.CrAdjCol);
+            var deliveryStatusRaw = GetCellString(sheet, row, cols.DeliveryStatusCol);
+            var grnRequiredRaw = GetCellString(sheet, row, cols.GrnRequiredCol);
+            var grnNumber = GetCellString(sheet, row, cols.GrnNumberCol);
+            var grnDateObj = GetCellValue(sheet, row, cols.GrnDateCol);
+            var grnAmountObj = GetCellValue(sheet, row, cols.GrnAmountCol);
+            var poNumber = GetCellString(sheet, row, cols.PoNumberCol);
+            var paymentDateObj = GetCellValue(sheet, row, cols.PaymentDateCol);
+            var paymentAmountObj = GetCellValue(sheet, row, cols.PaymentAmountCol);
+            var damageObj = GetCellValue(sheet, row, cols.DamageCol);
+            var remarks = GetCellString(sheet, row, cols.RemarksCol);
 
-            // Skip completely empty rows
+            // Skip completely empty rows or repeated header rows
             if (string.IsNullOrWhiteSpace(month) &&
                 string.IsNullOrWhiteSpace(salespersonRaw) &&
                 string.IsNullOrWhiteSpace(billRefNo) &&
@@ -189,6 +327,10 @@ public sealed class WorkbookParser : IWorkbookParser
                 return null;
 
             var billDate = ParseDateValue(billDateObj);
+            if (billDate == DateTime.MinValue &&
+                (billRefNo.Trim().Equals("BillRefNo", StringComparison.OrdinalIgnoreCase) ||
+                 month.Trim().Equals("Month", StringComparison.OrdinalIgnoreCase)))
+                return null;
             var cleanPartyName = IdGenerator.CleanPartyName(partyNameRaw);
             var partyId = IdGenerator.GeneratePartyId(partyNameRaw);
 
@@ -235,14 +377,15 @@ public sealed class WorkbookParser : IWorkbookParser
         if (lastRow == null)
             return new List<Return>();
 
+        var colMap = ReturnColumnMap.Detect(sheet);
         var rowCount = lastRow.RowNumber();
         var list = new List<Return>(rowCount > 0 ? rowCount - 1 : 0);
 
-        for (int row = 2; row <= rowCount; row++)
+        for (int row = colMap.DataStartRow; row <= rowCount; row++)
         {
             ct.ThrowIfCancellationRequested();
 
-            var ret = ParseReturnRow(sheet, row);
+            var ret = ParseReturnRow(sheet, row, colMap);
             if (ret != null)
                 list.Add(ret);
         }
@@ -250,24 +393,25 @@ public sealed class WorkbookParser : IWorkbookParser
         return list;
     }
 
-    private Return? ParseReturnRow(IXLWorksheet sheet, int row)
+    private Return? ParseReturnRow(IXLWorksheet sheet, int row, ReturnColumnMap cols)
     {
         try
         {
-            var month = sheet.Cell(row, SheetColumns.ReturnMonth + 1).GetString();
-            var salespersonRaw = sheet.Cell(row, SheetColumns.ReturnSalespersonName + 1).GetString();
-            var salespersonId = sheet.Cell(row, SheetColumns.ReturnSalespersonId + 1).GetString().Trim();
+            var month = GetCellString(sheet, row, cols.MonthCol);
+            var salespersonRaw = GetCellString(sheet, row, cols.SalespersonNameCol);
+            var rawSpId = GetCellString(sheet, row, cols.SalespersonIdCol).Trim();
+            var salespersonId = IdGenerator.NormalizeSalespersonId(rawSpId);
 
             if (string.IsNullOrWhiteSpace(salespersonId))
             {
                 salespersonId = IdGenerator.ExtractSalespersonId(salespersonRaw);
             }
 
-            var billDateObj = sheet.Cell(row, SheetColumns.ReturnBillDate + 1).Value;
-            var billRefNo = sheet.Cell(row, SheetColumns.ReturnBillRefNo + 1).GetString();
-            var partyNameRaw = sheet.Cell(row, SheetColumns.ReturnPartyName + 1).GetString();
-            var netSalesObj = sheet.Cell(row, SheetColumns.ReturnNetSales + 1).Value;
-            var reason = sheet.Cell(row, SheetColumns.ReturnReason + 1).GetString();
+            var billDateObj = GetCellValue(sheet, row, cols.BillDateCol);
+            var billRefNo = GetCellString(sheet, row, cols.BillRefNoCol);
+            var partyNameRaw = GetCellString(sheet, row, cols.PartyNameCol);
+            var netSalesObj = GetCellValue(sheet, row, cols.NetSalesCol);
+            var reason = GetCellString(sheet, row, cols.ReasonCol);
 
             if (string.IsNullOrWhiteSpace(month) &&
                 string.IsNullOrWhiteSpace(salespersonRaw) &&
@@ -275,6 +419,11 @@ public sealed class WorkbookParser : IWorkbookParser
                 return null;
 
             var billDate = ParseDateValue(billDateObj);
+            if (billDate == DateTime.MinValue &&
+                (billRefNo.Trim().Equals("BillRefNo", StringComparison.OrdinalIgnoreCase) ||
+                 month.Trim().Equals("Month", StringComparison.OrdinalIgnoreCase)))
+                return null;
+
             var cleanPartyName = IdGenerator.CleanPartyName(partyNameRaw);
             var partyId = IdGenerator.GeneratePartyId(partyNameRaw);
 
@@ -312,14 +461,15 @@ public sealed class WorkbookParser : IWorkbookParser
         if (lastRow == null)
             return new List<Amendment>();
 
+        var colMap = AmendmentColumnMap.Detect(sheet);
         var rowCount = lastRow.RowNumber();
         var list = new List<Amendment>(rowCount > 0 ? rowCount - 1 : 0);
 
-        for (int row = 2; row <= rowCount; row++)
+        for (int row = colMap.DataStartRow; row <= rowCount; row++)
         {
             ct.ThrowIfCancellationRequested();
 
-            var amd = ParseAmendmentRow(sheet, row);
+            var amd = ParseAmendmentRow(sheet, row, colMap);
             if (amd != null)
                 list.Add(amd);
         }
@@ -327,23 +477,23 @@ public sealed class WorkbookParser : IWorkbookParser
         return list;
     }
 
-    private Amendment? ParseAmendmentRow(IXLWorksheet sheet, int row)
+    private Amendment? ParseAmendmentRow(IXLWorksheet sheet, int row, AmendmentColumnMap cols)
     {
         try
         {
-            // Amendment columns start at B (index 1 in 0-based, column 2 in 1-based)
-            var billDateObj = sheet.Cell(row, SheetColumns.AmendmentBillDate + 1).Value;
-            var billRefNo = sheet.Cell(row, SheetColumns.AmendmentBillRefNo + 1).GetString();
-            var partyNameRaw = sheet.Cell(row, SheetColumns.AmendmentPartyName + 1).GetString();
-            var netSalesObj = sheet.Cell(row, SheetColumns.AmendmentNetSales + 1).Value;
-            var amendmentText = sheet.Cell(row, SheetColumns.AmendmentText + 1).GetString();
+            var billDateObj = GetCellValue(sheet, row, cols.BillDateCol);
+            var billRefNo = GetCellString(sheet, row, cols.BillRefNoCol);
+            var partyNameRaw = GetCellString(sheet, row, cols.PartyNameCol);
+            var netSalesObj = GetCellValue(sheet, row, cols.NetSalesCol);
+            var amendmentText = GetCellString(sheet, row, cols.AmendmentCol);
 
             if (string.IsNullOrWhiteSpace(billRefNo) &&
                 string.IsNullOrWhiteSpace(partyNameRaw))
                 return null;
 
-            // The Amendments sheet has a header row ("BillRefNo", "Party Name", ...) above the data
-            if (billRefNo.Trim().Equals("BillRefNo", StringComparison.OrdinalIgnoreCase))
+            // Skip repeated header rows if present
+            if (billRefNo.Trim().Equals("BillRefNo", StringComparison.OrdinalIgnoreCase) ||
+                billRefNo.Trim().Equals("Bill Ref No", StringComparison.OrdinalIgnoreCase))
                 return null;
 
             var billDate = ParseDateValue(billDateObj);

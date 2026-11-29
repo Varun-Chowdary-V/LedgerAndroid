@@ -21,7 +21,9 @@ public sealed class SalesService : ISalesService
     private readonly IAliasService _aliasService;
     private readonly ICloudHubService? _cloudHub;
     private readonly IReportExportService? _reportExport;
+    private readonly ISessionService? _sessionService;
     private readonly SemaphoreSlim _syncGate = new(1, 1);
+    private readonly SemaphoreSlim _imagesGate = new(1, 1);
     private readonly string _cloudBaseCachePath;
     private readonly string _pendingDeltasPath;
     private readonly string _customPartiesPath;
@@ -30,9 +32,13 @@ public sealed class SalesService : ISalesService
     private readonly string _retentionPolicyPath;
     private readonly string _retentionArchivePath;
     private readonly string _retentionArchiveSummaryPath;
+    private readonly string _billImagesIndexPath;
+    private readonly string _billImagesCacheDir;
     private Workbook? _cachedWorkbook;
     private PartyRuleBook? _partyRuleBook;
     private DataRetentionPolicy? _retentionPolicy;
+    private List<BillImageAttachment>? _billImagesIndex;
+    private DateTime _lastImagesIndexSyncUtc = DateTime.MinValue;
     private readonly List<Party> _customParties = new();
     private bool _customMetadataLoaded;
 
@@ -43,7 +49,8 @@ public sealed class SalesService : ISalesService
         ICacheService cacheService,
         IAliasService aliasService,
         ICloudHubService? cloudHub = null,
-        IReportExportService? reportExport = null)
+        IReportExportService? reportExport = null,
+        ISessionService? sessionService = null)
     {
         _mailService = mailService;
         _parser = parser;
@@ -52,6 +59,7 @@ public sealed class SalesService : ISalesService
         _aliasService = aliasService;
         _cloudHub = cloudHub;
         _reportExport = reportExport;
+        _sessionService = sessionService;
 
         var appData = FileSystem.AppDataDirectory;
         _cloudBaseCachePath = Path.Combine(appData, Constants.CloudBaseWorkbookCacheFileName);
@@ -62,6 +70,8 @@ public sealed class SalesService : ISalesService
         _retentionPolicyPath = Path.Combine(appData, Constants.RetentionPolicyFileName);
         _retentionArchivePath = Path.Combine(appData, Constants.RetentionArchiveFileName);
         _retentionArchiveSummaryPath = Path.Combine(appData, Constants.RetentionArchiveSummaryFileName);
+        _billImagesIndexPath = Path.Combine(appData, Constants.BillImagesIndexFileName);
+        _billImagesCacheDir = Path.Combine(appData, Constants.BillImagesCacheDirName);
     }
 
     private async Task<Workbook> GetWorkbookAsync(CancellationToken ct)
@@ -86,15 +96,15 @@ public sealed class SalesService : ISalesService
         return new Workbook { IsValid = false, ValidationError = refreshResult.ErrorMessage ?? "No data available" };
     }
 
-    /// <summary>Ensures valid, trimmed SalespersonIds and deterministic PartyIds for all records in the workbook.</summary>
+    /// <summary>Ensures valid SMN SalespersonIds and deterministic PartyIds for all records in the workbook.</summary>
     private static void EnsureIds(Workbook wb)
     {
         foreach (var sale in wb.Sales)
         {
-            if (string.IsNullOrWhiteSpace(sale.SalespersonId))
-                sale.SalespersonId = IdGenerator.ExtractSalespersonId(sale.SalespersonRaw);
-            else
-                sale.SalespersonId = sale.SalespersonId.Trim().ToUpperInvariant();
+            var validSpId = IdGenerator.NormalizeSalespersonId(sale.SalespersonId);
+            sale.SalespersonId = !string.IsNullOrEmpty(validSpId)
+                ? validSpId
+                : IdGenerator.ExtractSalespersonId(sale.SalespersonRaw);
 
             if (string.IsNullOrWhiteSpace(sale.PartyId))
                 sale.PartyId = IdGenerator.GeneratePartyId(sale.PartyName);
@@ -102,10 +112,10 @@ public sealed class SalesService : ISalesService
 
         foreach (var sale in wb.SalesHistory)
         {
-            if (string.IsNullOrWhiteSpace(sale.SalespersonId))
-                sale.SalespersonId = IdGenerator.ExtractSalespersonId(sale.SalespersonRaw);
-            else
-                sale.SalespersonId = sale.SalespersonId.Trim().ToUpperInvariant();
+            var validSpId = IdGenerator.NormalizeSalespersonId(sale.SalespersonId);
+            sale.SalespersonId = !string.IsNullOrEmpty(validSpId)
+                ? validSpId
+                : IdGenerator.ExtractSalespersonId(sale.SalespersonRaw);
 
             if (string.IsNullOrWhiteSpace(sale.PartyId))
                 sale.PartyId = IdGenerator.GeneratePartyId(sale.PartyName);
@@ -116,10 +126,10 @@ public sealed class SalesService : ISalesService
             if (ret.NetSales > 0)
                 ret.NetSales = -ret.NetSales;
 
-            if (string.IsNullOrWhiteSpace(ret.SalespersonId))
-                ret.SalespersonId = IdGenerator.ExtractSalespersonId(ret.SalespersonRaw);
-            else
-                ret.SalespersonId = ret.SalespersonId.Trim().ToUpperInvariant();
+            var validSpId = IdGenerator.NormalizeSalespersonId(ret.SalespersonId);
+            ret.SalespersonId = !string.IsNullOrEmpty(validSpId)
+                ? validSpId
+                : IdGenerator.ExtractSalespersonId(ret.SalespersonRaw);
 
             if (string.IsNullOrWhiteSpace(ret.PartyId))
                 ret.PartyId = IdGenerator.GeneratePartyId(ret.PartyName);
@@ -318,22 +328,22 @@ public sealed class SalesService : ISalesService
         };
         var matchingReturns = ApplyReturnFilters(wb.Returns, retFilter).ToList();
 
-        // Group sales by SalespersonId
+        // Group sales by valid SMN SalespersonId
         var salesBySp = matchingSales
-            .Where(s => !string.IsNullOrWhiteSpace(s.SalespersonId))
-            .GroupBy(s => s.SalespersonId.Trim().ToUpperInvariant(), StringComparer.OrdinalIgnoreCase)
+            .Where(s => IdGenerator.IsValidSalespersonId(s.SalespersonId))
+            .GroupBy(s => IdGenerator.NormalizeSalespersonId(s.SalespersonId), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
 
-        // Group returns by SalespersonId
+        // Group returns by valid SMN SalespersonId
         var returnsBySp = matchingReturns
-            .Where(r => !string.IsNullOrWhiteSpace(r.SalespersonId))
-            .GroupBy(r => r.SalespersonId.Trim().ToUpperInvariant(), StringComparer.OrdinalIgnoreCase)
+            .Where(r => IdGenerator.IsValidSalespersonId(r.SalespersonId))
+            .GroupBy(r => IdGenerator.NormalizeSalespersonId(r.SalespersonId), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
 
-        // Collect all distinct IDs from the alias service and from the workbook
+        // Collect all distinct valid SMN IDs from the alias service and from the workbook
         var spMap = _aliasService.GetAllSalespeople()
-            .Where(sp => !string.IsNullOrWhiteSpace(sp.Id))
-            .ToDictionary(sp => sp.Id.Trim().ToUpperInvariant(), sp => sp, StringComparer.OrdinalIgnoreCase);
+            .Where(sp => IdGenerator.IsValidSalespersonId(sp.Id))
+            .ToDictionary(sp => IdGenerator.NormalizeSalespersonId(sp.Id), sp => sp, StringComparer.OrdinalIgnoreCase);
 
         var allSpIds = new HashSet<string>(spMap.Keys, StringComparer.OrdinalIgnoreCase);
         foreach (var key in salesBySp.Keys) allSpIds.Add(key);
@@ -670,10 +680,14 @@ public sealed class SalesService : ISalesService
         if (salesperson == null || string.IsNullOrWhiteSpace(salesperson.Id) || string.IsNullOrWhiteSpace(salesperson.DisplayName))
             return OperationResult.Fail("Salesman ID and Display Name are required.");
 
+        var normalizedId = IdGenerator.NormalizeSalespersonId(salesperson.Id);
+        if (string.IsNullOrEmpty(normalizedId))
+            return OperationResult.Fail("Salesman ID must start with 'SMN' followed by numbers (e.g. SMN00008).");
+
         await EnsureCustomMetadataLoadedAsync(ct);
         var normalized = new Salesperson
         {
-            Id = salesperson.Id.Trim().ToUpperInvariant(),
+            Id = normalizedId,
             DisplayName = salesperson.DisplayName.Trim(),
             Aliases = salesperson.Aliases ?? Array.Empty<string>(),
             IsAdminOnly = salesperson.IsAdminOnly
@@ -702,7 +716,8 @@ public sealed class SalesService : ISalesService
         var salespersonIds = wb.Sales.Select(s => s.SalespersonId)
             .Concat(wb.SalesHistory.Select(s => s.SalespersonId))
             .Concat(wb.Returns.Select(r => r.SalespersonId))
-            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(IdGenerator.NormalizeSalespersonId)
+            .Where(id => !string.IsNullOrEmpty(id))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(id => id)
             .ToList();
@@ -885,6 +900,8 @@ public sealed class SalesService : ISalesService
             {
                 duplicatesRemoved += WorkbookMergeHelper.DeduplicateWorkbook(finalWorkbook);
             }
+
+            EnsureIds(finalWorkbook);
 
             var retentionResult = await ApplyRetentionAndArchiveInternalAsync(
                 finalWorkbook,
@@ -1074,9 +1091,10 @@ public sealed class SalesService : ISalesService
             if (fetch.UpdatedUtc.HasValue)
                 Preferences.Default.Set(Constants.CloudWorkbookUpdatedUtcPrefKey, fetch.UpdatedUtc.Value.ToString("O"));
 
-            // 3. Sync Admin Party PO/GRN Rules & Retention Policy alongside workbook refresh
+            // 3. Sync Admin Party PO/GRN Rules, Retention Policy & compressed Bill Images alongside refresh
             await SyncPartyRuleBookWithCloudAsync(pushIfNeeded: false, ct);
             var activePolicy = await SyncRetentionPolicyWithCloudAsync(pushIfNeeded: false, ct) ?? _retentionPolicy ?? DataRetentionPolicy.CreateDefault();
+            await SyncBillImagesWithCloudAsync(pushPending: true, ct);
 
             // 4. Overlay mobile deltas stored on Google Drive plus any remaining offline pending deltas.
             var cloudDeltas = await _cloudHub.GetDeltasAsync(activeVersion, ct);
@@ -1316,10 +1334,26 @@ public sealed class SalesService : ISalesService
             }
 
             var salespeople = await LoadJsonListAsync<Salesperson>(_customSalespeoplePath, ct);
+            bool prunedInvalidSalespeople = false;
             foreach (var sp in salespeople)
             {
-                if (!string.IsNullOrWhiteSpace(sp.Id))
-                    _aliasService.AddSalesperson(sp);
+                var validSpId = IdGenerator.NormalizeSalespersonId(sp.Id);
+                if (string.IsNullOrEmpty(validSpId))
+                {
+                    prunedInvalidSalespeople = true;
+                    continue;
+                }
+
+                sp.Id = validSpId;
+                _aliasService.AddSalesperson(sp);
+            }
+
+            if (prunedInvalidSalespeople)
+            {
+                var cleanList = salespeople
+                    .Where(sp => IdGenerator.IsValidSalespersonId(sp.Id))
+                    .ToList();
+                await SaveJsonListAsync(_customSalespeoplePath, cleanList, ct);
             }
 
             _partyRuleBook = await LoadJsonObjectAsync<PartyRuleBook>(_partyRulesPath, ct) ?? PartyRuleBook.CreateDefault();
@@ -1502,7 +1536,8 @@ public sealed class SalesService : ISalesService
                 }
                 break;
 
-            case DeltaKind.AddSalesperson when delta.Salesperson != null && !string.IsNullOrWhiteSpace(delta.Salesperson.Id):
+            case DeltaKind.AddSalesperson when delta.Salesperson != null && IdGenerator.IsValidSalespersonId(delta.Salesperson.Id):
+                delta.Salesperson.Id = IdGenerator.NormalizeSalespersonId(delta.Salesperson.Id);
                 _aliasService.AddSalesperson(delta.Salesperson);
                 await PersistCustomSalespersonAsync(delta.Salesperson, ct);
                 break;
@@ -2020,10 +2055,142 @@ public sealed class SalesService : ISalesService
         }
 
         return result
-            .OrderByDescending(g => g.IsExplicitRule)
+            .OrderBy(g => g.ActiveMode.GetSortRank())
+            .ThenByDescending(g => g.IsExplicitRule)
             .ThenByDescending(g => g.TotalBillsCount)
             .ThenBy(g => g.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToList();
+    }
+
+    public async Task<LedgerDateBounds> GetLedgerDateBoundsAsync(string? salespersonId = null, CancellationToken ct = default)
+    {
+        var wb = await GetWorkbookAsync(ct);
+        var targetSp = string.IsNullOrWhiteSpace(salespersonId) ? null : salespersonId.Trim();
+
+        DateTime? minDate = null;
+        DateTime? maxDate = null;
+
+        void Track(DateTime dt)
+        {
+            if (dt.Year < 2000)
+                return;
+            var d = dt.Date;
+            if (!minDate.HasValue || d < minDate.Value) minDate = d;
+            if (!maxDate.HasValue || d > maxDate.Value) maxDate = d;
+        }
+
+        IEnumerable<Sale> sales = wb.Sales;
+        IEnumerable<Return> returns = wb.Returns;
+        IEnumerable<Amendment> amendments = wb.Amendments;
+
+        if (targetSp != null)
+        {
+            var spSales = sales.Where(s => string.Equals(s.SalespersonId?.Trim(), targetSp, StringComparison.OrdinalIgnoreCase)).ToList();
+            sales = spSales;
+            returns = returns.Where(r => string.Equals(r.SalespersonId?.Trim(), targetSp, StringComparison.OrdinalIgnoreCase));
+            var spBills = spSales.Select(s => s.BillRefNo).Where(b => !string.IsNullOrWhiteSpace(b)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            amendments = amendments.Where(a => spBills.Contains(a.BillRefNo));
+        }
+
+        foreach (var s in sales) Track(s.BillDate);
+        foreach (var r in returns) Track(r.BillDate);
+        foreach (var a in amendments) Track(a.BillDate);
+
+        return new LedgerDateBounds(minDate, maxDate);
+    }
+
+    public async Task<LedgerExportSnapshot> GetLedgerExportSnapshotAsync(SalesFilter filter, CancellationToken ct = default)
+    {
+        var wb = await GetWorkbookAsync(ct);
+        var rules = await GetPartyRuleBookAsync(ct);
+
+        var allSalesItems = BuildDocumentTrackingItems(wb, rules, filter, includeNotRequired: true)
+            .OrderByDescending(i => i.SaleItem.BillDate)
+            .ThenBy(i => i.SaleItem.BillRefNo, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var returnFilter = new ReturnFilter
+        {
+            SearchText = filter.SearchText,
+            DateFrom = filter.DateFrom,
+            DateTo = filter.DateTo,
+            PartyName = filter.PartyName,
+            PartyId = filter.PartyId,
+            SalespersonId = filter.SalespersonId,
+            SortColumn = filter.SortColumn,
+            SortAscending = filter.SortAscending
+        };
+        var returns = ApplyReturnFilters(wb.Returns, returnFilter).ToList();
+
+        var amendmentFilter = new AmendmentFilter
+        {
+            SearchText = filter.SearchText,
+            DateFrom = filter.DateFrom,
+            DateTo = filter.DateTo,
+            PartyName = filter.PartyName,
+            PartyId = filter.PartyId,
+            SalespersonId = filter.SalespersonId,
+            SortColumn = filter.SortColumn,
+            SortAscending = filter.SortAscending
+        };
+        var amendments = ApplyAmendmentFilters(wb.Amendments, amendmentFilter, wb.Sales).ToList();
+
+        var salesTotals = new Totals
+        {
+            BillCount = allSalesItems.Count,
+            NetSalesSum = allSalesItems.Sum(i => i.SaleItem.NetSales)
+        };
+        var returnsTotals = new Totals
+        {
+            BillCount = returns.Count,
+            NetSalesSum = returns.Sum(r => r.NetSales)
+        };
+        var amendmentsTotals = new Totals
+        {
+            BillCount = amendments.Count,
+            NetSalesSum = amendments.Sum(a => a.NetSales)
+        };
+
+        int paidCount = 0;
+        decimal paidAmount = 0m;
+        int notReceivedCount = 0;
+        decimal notReceivedAmount = 0m;
+        foreach (var item in allSalesItems)
+        {
+            if (item.SaleItem.PaymentStatus == PaymentStatus.Paid)
+            {
+                paidCount++;
+                paidAmount += item.SaleItem.NetSales;
+            }
+            else
+            {
+                notReceivedCount++;
+                notReceivedAmount += item.SaleItem.NetSales;
+            }
+        }
+
+        var paymentTotals = new PaymentTotals
+        {
+            PaidCount = paidCount,
+            PaidAmount = paidAmount,
+            NotReceivedCount = notReceivedCount,
+            NotReceivedAmount = notReceivedAmount
+        };
+
+        var docOverview = ComputeDocumentOverview(
+            allSalesItems.Where(i => i.RequirementMode != DocumentRequirementMode.NotRequired).ToList());
+
+        return new LedgerExportSnapshot
+        {
+            SalesItems = allSalesItems,
+            Returns = returns,
+            Amendments = amendments,
+            SalesTotals = salesTotals,
+            ReturnsTotals = returnsTotals,
+            AmendmentsTotals = amendmentsTotals,
+            PaymentTotals = paymentTotals,
+            DocumentOverview = docOverview
+        };
     }
 
     public async Task<DocumentOverviewSummary> GetDocumentOverviewAsync(SalesFilter filter, CancellationToken ct = default)
@@ -2031,6 +2198,11 @@ public sealed class SalesService : ISalesService
         var wb = await GetWorkbookAsync(ct);
         var rules = await GetPartyRuleBookAsync(ct);
         var items = BuildDocumentTrackingItems(wb, rules, filter);
+        return ComputeDocumentOverview(items);
+    }
+
+    private static DocumentOverviewSummary ComputeDocumentOverview(IReadOnlyList<SaleDocumentTrackingItem> items)
+    {
 
         int grnCount = 0;
         decimal grnAmount = 0m;
@@ -2046,6 +2218,7 @@ public sealed class SalesService : ISalesService
         decimal oldPendingAmount = 0m;
 
         var pendingByParty = new Dictionary<string, (string DisplayName, int Count, decimal Amount, DocumentRequirementMode Mode)>(StringComparer.OrdinalIgnoreCase);
+        var oldPendingByParty = new Dictionary<string, (string DisplayName, int Count, decimal Amount, DocumentRequirementMode Mode)>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var item in items)
         {
@@ -2065,14 +2238,14 @@ public sealed class SalesService : ISalesService
                 bothCollectedCount++;
                 bothCollectedAmount += item.SaleItem.NetSales;
             }
+            else if (item.IsOlderThanOneMonth)
+            {
+                oldPendingCount++;
+                oldPendingAmount += item.SaleItem.NetSales;
+                AccumulatePendingParty(oldPendingByParty, item);
+            }
             else
             {
-                if (item.IsOlderThanOneMonth)
-                {
-                    oldPendingCount++;
-                    oldPendingAmount += item.SaleItem.NetSales;
-                }
-
                 if (item.IsDelivered)
                 {
                     pendingDeliveredCount++;
@@ -2084,17 +2257,7 @@ public sealed class SalesService : ISalesService
                     awaitingDeliveryAmount += item.SaleItem.NetSales;
                 }
 
-                if (!pendingByParty.TryGetValue(item.PartyGroupKey, out var entry))
-                {
-                    entry = (item.PartyGroupDisplayName, 0, 0m, item.RequirementMode);
-                }
-
-                entry.Count++;
-                entry.Amount += item.SaleItem.NetSales;
-                if (item.RequirementMode == DocumentRequirementMode.PoAndGrnRequired)
-                    entry.Mode = DocumentRequirementMode.PoAndGrnRequired;
-
-                pendingByParty[item.PartyGroupKey] = entry;
+                AccumulatePendingParty(pendingByParty, item);
             }
         }
 
@@ -2114,13 +2277,32 @@ public sealed class SalesService : ISalesService
             AwaitingDeliveryAmount = awaitingDeliveryAmount,
             OldPendingCount = oldPendingCount,
             OldPendingAmount = oldPendingAmount,
-            PendingParties = pendingByParty
-                .Select(kv => new PartyPendingSummary(kv.Key, kv.Value.DisplayName, kv.Value.Count, kv.Value.Amount, kv.Value.Mode))
-                .OrderByDescending(p => p.PendingCount)
-                .ThenBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase)
-                .ToList()
+            PendingParties = BuildSortedPendingPartySummaries(pendingByParty),
+            OldPendingParties = BuildSortedPendingPartySummaries(oldPendingByParty)
         };
     }
+
+    private static void AccumulatePendingParty(
+        Dictionary<string, (string DisplayName, int Count, decimal Amount, DocumentRequirementMode Mode)> target,
+        SaleDocumentTrackingItem item)
+    {
+        if (!target.TryGetValue(item.PartyGroupKey, out var entry))
+            entry = (item.PartyGroupDisplayName, 0, 0m, item.RequirementMode);
+
+        entry.Count++;
+        entry.Amount += item.SaleItem.NetSales;
+        if (item.RequirementMode == DocumentRequirementMode.PoAndGrnRequired)
+            entry.Mode = DocumentRequirementMode.PoAndGrnRequired;
+
+        target[item.PartyGroupKey] = entry;
+    }
+
+    private static List<PartyPendingSummary> BuildSortedPendingPartySummaries(
+        Dictionary<string, (string DisplayName, int Count, decimal Amount, DocumentRequirementMode Mode)> map) =>
+        map.Select(kv => new PartyPendingSummary(kv.Key, kv.Value.DisplayName, kv.Value.Count, kv.Value.Amount, kv.Value.Mode))
+            .OrderByDescending(p => p.PendingCount)
+            .ThenBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
     public async Task<PagedResult<SaleDocumentTrackingItem>> GetDocumentTrackingItemsAsync(
         SalesFilter filter,
@@ -2147,8 +2329,10 @@ public sealed class SalesService : ISalesService
 
         query = collectionFilter switch
         {
-            DocumentCollectionFilter.PendingDelivered => query.Where(i => !i.IsCollected && i.IsDelivered),
-            DocumentCollectionFilter.AwaitingDelivery => query.Where(i => !i.IsCollected && !i.IsDelivered),
+            // Keep Pending (Delivered) and Awaiting Delivery focused on recent sales (<= 1 month);
+            // older (> 1 month) uncollected bills live in the dedicated Old GRN / PO Pending section.
+            DocumentCollectionFilter.PendingDelivered => query.Where(i => !i.IsCollected && i.IsDelivered && !i.IsOlderThanOneMonth),
+            DocumentCollectionFilter.AwaitingDelivery => query.Where(i => !i.IsCollected && !i.IsDelivered && !i.IsOlderThanOneMonth),
             DocumentCollectionFilter.Received => query.Where(i => i.IsCollected),
             DocumentCollectionFilter.AllUncollected => query.Where(i => !i.IsCollected),
             _ => query
@@ -2816,4 +3000,380 @@ public sealed class SalesService : ISalesService
             return _retentionPolicy;
         }
     }
+
+    public async Task<OperationResult> SaveBillImagesAsync(
+        string billRefNo,
+        DateTime billDate,
+        string recordKind,
+        IReadOnlyList<StagedBillImage> stagedImages,
+        string? partyId = null,
+        string? partyName = null,
+        string? salespersonId = null,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(billRefNo))
+            return OperationResult.Fail("Bill Reference No is required to attach images.");
+
+        if (stagedImages == null || stagedImages.Count == 0)
+            return OperationResult.Ok("No images to attach.");
+
+        var cleanRef = billRefNo.Trim();
+        var cleanKind = string.IsNullOrWhiteSpace(recordKind) ? BillRecordKind.Sale : recordKind.Trim();
+        var billKey = BillImageAttachment.BuildBillKey(cleanRef, billDate);
+
+        string uploadedBy = "User";
+        string uploadedRole = "Salesperson";
+        if (_sessionService != null)
+        {
+            try
+            {
+                var session = await _sessionService.RestoreSessionAsync();
+                if (session != null)
+                {
+                    uploadedBy = !string.IsNullOrWhiteSpace(session.FullName) ? session.FullName : session.Username;
+                    uploadedRole = session.Role == Role.Admin ? "Admin" : "Salesperson";
+                }
+            }
+            catch
+            {
+                // Keep default metadata when session lookup is unavailable.
+            }
+        }
+
+        await _imagesGate.WaitAsync(ct);
+        var savedEntries = new List<BillImageAttachment>(stagedImages.Count);
+        try
+        {
+            Directory.CreateDirectory(_billImagesCacheDir);
+            var index = await LoadBillImagesIndexLockedAsync(ct);
+
+            foreach (var staged in stagedImages)
+            {
+                if (staged.CompressedPayload == null || staged.CompressedPayload.Length == 0)
+                    continue;
+
+                var id = string.IsNullOrWhiteSpace(staged.LocalId) ? Guid.NewGuid().ToString("N") : staged.LocalId;
+                var cachePath = GetBillImageCachePath(id);
+                await File.WriteAllBytesAsync(cachePath, staged.CompressedPayload, ct);
+
+                var entry = new BillImageAttachment
+                {
+                    Id = id,
+                    BillKey = billKey,
+                    BillRefNo = cleanRef,
+                    BillDate = billDate,
+                    RecordKind = cleanKind,
+                    Category = staged.Category,
+                    FileName = staged.FileName,
+                    ContentType = staged.ContentType,
+                    OriginalBytes = staged.OriginalBytes,
+                    CompressedBytes = staged.CompressedPayload.Length,
+                    CreatedAtUtc = DateTime.UtcNow,
+                    UploadedBy = uploadedBy,
+                    UploadedByRole = uploadedRole,
+                    PartyId = partyId?.Trim() ?? string.Empty,
+                    PartyName = partyName?.Trim() ?? string.Empty,
+                    SalespersonId = salespersonId?.Trim().ToUpperInvariant() ?? string.Empty,
+                    IsPendingUpload = true
+                };
+
+                index.RemoveAll(x => string.Equals(x.Id, id, StringComparison.OrdinalIgnoreCase));
+                index.Insert(0, entry);
+                savedEntries.Add(entry);
+            }
+
+            await SaveJsonListAsync(_billImagesIndexPath, index, ct);
+        }
+        finally
+        {
+            _imagesGate.Release();
+        }
+
+        if (savedEntries.Count == 0)
+            return OperationResult.Fail("No valid compressed image payload was found.");
+
+        int uploadedToCloud = 0;
+        if (_cloudHub is { IsConfigured: true })
+        {
+            await SyncBillImagesWithCloudAsync(pushPending: true, ct);
+            uploadedToCloud = savedEntries.Count(e => !e.IsPendingUpload);
+        }
+
+        if (_cloudHub is { IsConfigured: true } && uploadedToCloud == savedEntries.Count)
+            return OperationResult.Ok($"{savedEntries.Count} compressed image(s) uploaded to Google Drive Hub.");
+
+        if (_cloudHub is { IsConfigured: true } && uploadedToCloud < savedEntries.Count)
+            return OperationResult.Ok($"{savedEntries.Count} compressed image(s) saved locally ({uploadedToCloud} synced; rest queued for Central Hub).");
+
+        return OperationResult.Ok($"{savedEntries.Count} compressed image(s) saved locally.");
+    }
+
+    public async Task<IReadOnlyList<BillImageAttachment>> GetBillImagesForRecordAsync(
+        string billRefNo,
+        DateTime billDate,
+        string? recordKind = null,
+        bool allowRemoteRefresh = true,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(billRefNo))
+            return Array.Empty<BillImageAttachment>();
+
+        if (allowRemoteRefresh &&
+            _cloudHub is { IsConfigured: true } &&
+            (DateTime.UtcNow - _lastImagesIndexSyncUtc) > TimeSpan.FromSeconds(12))
+        {
+            await SyncBillImagesWithCloudAsync(pushPending: true, ct);
+        }
+
+        var cleanRef = billRefNo.Trim().ToUpperInvariant();
+        var targetKey = BillImageAttachment.BuildBillKey(cleanRef, billDate);
+        var cleanKind = string.IsNullOrWhiteSpace(recordKind) ? null : recordKind.Trim();
+
+        await _imagesGate.WaitAsync(ct);
+        try
+        {
+            var index = await LoadBillImagesIndexLockedAsync(ct);
+            return index
+                .Where(img =>
+                {
+                    if (cleanKind != null &&
+                        !string.IsNullOrWhiteSpace(img.RecordKind) &&
+                        !string.Equals(img.RecordKind, cleanKind, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return false;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(img.BillKey) && billDate.Year >= 1900)
+                    {
+                        if (string.Equals(img.BillKey, targetKey, StringComparison.OrdinalIgnoreCase))
+                            return true;
+                        // Fallback if date had no component when uploaded vs full date.
+                        if (!img.BillKey.Contains('|') &&
+                            string.Equals(img.BillRefNo?.Trim(), cleanRef, StringComparison.OrdinalIgnoreCase))
+                            return true;
+                        return false;
+                    }
+
+                    return string.Equals(img.BillRefNo?.Trim(), cleanRef, StringComparison.OrdinalIgnoreCase);
+                })
+                .OrderByDescending(i => i.CreatedAtUtc)
+                .ToList();
+        }
+        finally
+        {
+            _imagesGate.Release();
+        }
+    }
+
+    public async Task<BillImageOpenResult> OpenAndDecompressBillImageAsync(
+        BillImageAttachment image,
+        CancellationToken ct = default)
+    {
+        if (image == null || string.IsNullOrWhiteSpace(image.Id))
+            return new BillImageOpenResult { Success = false, ErrorMessage = "Image reference is missing." };
+
+        try
+        {
+            Directory.CreateDirectory(_billImagesCacheDir);
+            var cachePath = GetBillImageCachePath(image.Id);
+            byte[]? compressed = null;
+
+            if (File.Exists(cachePath))
+                compressed = await File.ReadAllBytesAsync(cachePath, ct);
+
+            if ((compressed == null || compressed.Length == 0) && _cloudHub is { IsConfigured: true })
+            {
+                var remote = await _cloudHub.GetBillImageAsync(image.Id, image.DriveFileId, ct);
+                if (!remote.Success || remote.CompressedBytes == null || remote.CompressedBytes.Length == 0)
+                {
+                    return new BillImageOpenResult
+                    {
+                        Success = false,
+                        ErrorMessage = remote.ErrorMessage ?? "Could not download compressed image from Central Hub."
+                    };
+                }
+
+                compressed = remote.CompressedBytes;
+                await File.WriteAllBytesAsync(cachePath, compressed, ct);
+            }
+
+            if (compressed == null || compressed.Length == 0)
+            {
+                return new BillImageOpenResult
+                {
+                    Success = false,
+                    ErrorMessage = "Compressed image file was not found on this device or Central Hub."
+                };
+            }
+
+            var rawBytes = await Task.Run(() => BillImageCompressionHelper.DecompressImage(compressed), ct);
+            if (rawBytes.Length == 0)
+            {
+                return new BillImageOpenResult
+                {
+                    Success = false,
+                    ErrorMessage = "Image decompression returned empty data."
+                };
+            }
+
+            return new BillImageOpenResult
+            {
+                Success = true,
+                ImageBytes = rawBytes,
+                ContentType = string.IsNullOrWhiteSpace(image.ContentType) ? "image/jpeg" : image.ContentType
+            };
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning($"Failed opening/decompressing bill image {image.Id}: {ex.Message}");
+            return new BillImageOpenResult
+            {
+                Success = false,
+                ErrorMessage = $"Failed to open image: {ex.Message}"
+            };
+        }
+    }
+
+    public async Task<OperationResult> DeleteBillImageAsync(
+        BillImageAttachment image,
+        CancellationToken ct = default)
+    {
+        if (image == null || string.IsNullOrWhiteSpace(image.Id))
+            return OperationResult.Fail("Image reference is missing.");
+
+        if (_cloudHub is { IsConfigured: true } && !image.IsPendingUpload)
+        {
+            var cloudRes = await _cloudHub.DeleteBillImageAsync(image.Id, image.DriveFileId, ct);
+            if (!cloudRes.Success)
+                return cloudRes;
+        }
+
+        await _imagesGate.WaitAsync(ct);
+        try
+        {
+            var index = await LoadBillImagesIndexLockedAsync(ct);
+            index.RemoveAll(x => string.Equals(x.Id, image.Id, StringComparison.OrdinalIgnoreCase));
+            await SaveJsonListAsync(_billImagesIndexPath, index, ct);
+
+            var cachePath = GetBillImageCachePath(image.Id);
+            if (File.Exists(cachePath))
+                File.Delete(cachePath);
+        }
+        finally
+        {
+            _imagesGate.Release();
+        }
+
+        return OperationResult.Ok("Image removed.");
+    }
+
+    private async Task SyncBillImagesWithCloudAsync(bool pushPending, CancellationToken ct)
+    {
+        if (_cloudHub is not { IsConfigured: true })
+            return;
+
+        try
+        {
+            if (pushPending)
+            {
+                List<BillImageAttachment> pending;
+                await _imagesGate.WaitAsync(ct);
+                try
+                {
+                    pending = (await LoadBillImagesIndexLockedAsync(ct))
+                        .Where(x => x.IsPendingUpload)
+                        .ToList();
+                }
+                finally
+                {
+                    _imagesGate.Release();
+                }
+
+                foreach (var item in pending)
+                {
+                    var cachePath = GetBillImageCachePath(item.Id);
+                    if (!File.Exists(cachePath))
+                        continue;
+
+                    var compressed = await File.ReadAllBytesAsync(cachePath, ct);
+                    var upload = await _cloudHub.UploadBillImageAsync(item, compressed, ct);
+                    if (!upload.Success)
+                        continue;
+
+                    await _imagesGate.WaitAsync(ct);
+                    try
+                    {
+                        var index = await LoadBillImagesIndexLockedAsync(ct);
+                        var target = index.FirstOrDefault(x => string.Equals(x.Id, item.Id, StringComparison.OrdinalIgnoreCase));
+                        if (target != null)
+                        {
+                            target.IsPendingUpload = false;
+                            target.DriveFileId = upload.Image?.DriveFileId ?? target.DriveFileId;
+                            item.IsPendingUpload = false;
+                            item.DriveFileId = target.DriveFileId;
+                            await SaveJsonListAsync(_billImagesIndexPath, index, ct);
+                        }
+                    }
+                    finally
+                    {
+                        _imagesGate.Release();
+                    }
+                }
+            }
+
+            var remote = await _cloudHub.GetBillImagesIndexAsync(ct);
+            if (!remote.Success)
+                return;
+
+            _lastImagesIndexSyncUtc = DateTime.UtcNow;
+
+            await _imagesGate.WaitAsync(ct);
+            try
+            {
+                var local = await LoadBillImagesIndexLockedAsync(ct);
+                var merged = new Dictionary<string, BillImageAttachment>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var img in remote.Images)
+                {
+                    if (!string.IsNullOrWhiteSpace(img.Id))
+                    {
+                        img.IsPendingUpload = false;
+                        merged[img.Id] = img;
+                    }
+                }
+
+                foreach (var img in local)
+                {
+                    if (string.IsNullOrWhiteSpace(img.Id))
+                        continue;
+
+                    if (!merged.ContainsKey(img.Id) && img.IsPendingUpload)
+                        merged[img.Id] = img;
+                }
+
+                _billImagesIndex = merged.Values.OrderByDescending(i => i.CreatedAtUtc).ToList();
+                await SaveJsonListAsync(_billImagesIndexPath, _billImagesIndex, ct);
+            }
+            finally
+            {
+                _imagesGate.Release();
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning($"Bill image index sync skipped (using local cache): {ex.Message}");
+        }
+    }
+
+    private async Task<List<BillImageAttachment>> LoadBillImagesIndexLockedAsync(CancellationToken ct)
+    {
+        if (_billImagesIndex != null)
+            return _billImagesIndex;
+
+        _billImagesIndex = await LoadJsonListAsync<BillImageAttachment>(_billImagesIndexPath, ct);
+        return _billImagesIndex;
+    }
+
+    private string GetBillImageCachePath(string imageId) =>
+        Path.Combine(_billImagesCacheDir, $"img_{imageId.Trim()}.simimg.gz");
 }

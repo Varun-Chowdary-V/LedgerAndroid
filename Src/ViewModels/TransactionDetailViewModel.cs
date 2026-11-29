@@ -1,4 +1,7 @@
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using LedgerAndroid.Src.Models;
 using LedgerAndroid.Src.Services;
@@ -9,6 +12,98 @@ namespace LedgerAndroid.Src.ViewModels;
 
 public sealed record DetailFieldRow(string Label, string Value);
 
+public sealed class BillImageItemViewModel : INotifyPropertyChanged
+{
+    private bool _isExpanded;
+    private bool _isLoading;
+    private ImageSource? _previewSource;
+    private string? _errorMessage;
+
+    public BillImageAttachment Attachment { get; }
+    public bool CanDelete { get; }
+    public byte[]? DecompressedBytes { get; set; }
+
+    public string FileName => string.IsNullOrWhiteSpace(Attachment.FileName) ? "Bill Image" : Attachment.FileName;
+    public string Category => string.IsNullOrWhiteSpace(Attachment.Category) ? BillImageCategory.Sale : Attachment.Category;
+
+    public string MetaLine
+    {
+        get
+        {
+            var who = string.IsNullOrWhiteSpace(Attachment.UploadedBy)
+                ? "User"
+                : string.IsNullOrWhiteSpace(Attachment.UploadedByRole)
+                    ? Attachment.UploadedBy
+                    : $"{Attachment.UploadedBy} ({Attachment.UploadedByRole})";
+            return $"{who} · {Attachment.CreatedAtUtc.ToLocalTime():dd MMM yyyy, hh:mm tt} · {StagedBillImage.FormatBytes(Attachment.CompressedBytes)} compressed";
+        }
+    }
+
+    public bool IsExpanded
+    {
+        get => _isExpanded;
+        set
+        {
+            if (_isExpanded == value) return;
+            _isExpanded = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(ToggleButtonText));
+        }
+    }
+
+    public bool IsLoading
+    {
+        get => _isLoading;
+        set
+        {
+            if (_isLoading == value) return;
+            _isLoading = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsNotLoading));
+            OnPropertyChanged(nameof(ToggleButtonText));
+        }
+    }
+
+    public bool IsNotLoading => !_isLoading;
+    public string ToggleButtonText => IsLoading ? "Opening..." : (IsExpanded ? "Hide Image" : "Open Image");
+
+    public ImageSource? PreviewSource
+    {
+        get => _previewSource;
+        set
+        {
+            if (Equals(_previewSource, value)) return;
+            _previewSource = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string? ErrorMessage
+    {
+        get => _errorMessage;
+        set
+        {
+            if (_errorMessage == value) return;
+            _errorMessage = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasError));
+        }
+    }
+
+    public bool HasError => !string.IsNullOrWhiteSpace(_errorMessage);
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public BillImageItemViewModel(BillImageAttachment attachment, bool canDelete)
+    {
+        Attachment = attachment;
+        CanDelete = canDelete;
+    }
+
+    private void OnPropertyChanged([CallerMemberName] string? name = null) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
 public sealed class TransactionDetailViewModel : BaseViewModel, IQueryAttributable
 {
     public const string Route = "TransactionDetail";
@@ -16,6 +111,7 @@ public sealed class TransactionDetailViewModel : BaseViewModel, IQueryAttributab
 
     private readonly IAliasService _aliasService;
     private readonly ISalesService? _salesService;
+    private readonly ISessionService? _sessionService;
 
     private string _transactionTypeLabel = "Transaction";
     private string _statusBadgeText = string.Empty;
@@ -30,10 +126,30 @@ public sealed class TransactionDetailViewModel : BaseViewModel, IQueryAttributab
     private TransactionRow? _currentRow;
     private SaleDocumentTrackingItem? _currentDocItem;
 
+    private string? _recordBillRefNo;
+    private DateTime _recordBillDate;
+    private string _recordKind = BillRecordKind.Sale;
+    private string? _recordPartyId;
+    private string? _recordPartyName;
+    private string? _recordSalespersonId;
+
+    private bool _isLoadingImages;
+    private bool _showInlineUpload;
+    private string? _imageUploadStatus;
+    private string _inlineUploadCategory = BillImageCategory.Sale;
+
     public ObservableCollection<DetailFieldRow> Fields { get; } = new();
+    public ObservableCollection<BillImageItemViewModel> AttachedImages { get; } = new();
+    public ObservableCollection<StagedBillImage> InlineStagedImages { get; } = new();
 
     public ICommand GoBackCommand { get; }
     public ICommand OpenCollectDocCommand { get; }
+    public ICommand ToggleImageCommand { get; }
+    public ICommand ViewFullScreenCommand { get; }
+    public ICommand ShareImageCommand { get; }
+    public ICommand DeleteImageCommand { get; }
+    public ICommand ToggleInlineUploadCommand { get; }
+    public ICommand SaveInlineImagesCommand { get; }
 
     public string TransactionTypeLabel
     {
@@ -95,12 +211,76 @@ public sealed class TransactionDetailViewModel : BaseViewModel, IQueryAttributab
         private set => SetProperty(ref _isSaleRecord, value);
     }
 
-    public TransactionDetailViewModel(IAliasService aliasService, ISalesService? salesService = null)
+    public bool IsLoadingImages
+    {
+        get => _isLoadingImages;
+        private set
+        {
+            if (SetProperty(ref _isLoadingImages, value))
+                OnPropertyChanged(nameof(HasNoAttachedImages));
+        }
+    }
+
+    public bool HasAttachedImages => AttachedImages.Count > 0;
+    public bool HasNoAttachedImages => !IsLoadingImages && AttachedImages.Count == 0;
+    public string ImagesSectionTitle => AttachedImages.Count > 0
+        ? $"Bill & Receipt Images ({AttachedImages.Count})"
+        : "Bill & Receipt Images";
+
+    public bool ShowInlineUpload
+    {
+        get => _showInlineUpload;
+        private set
+        {
+            if (SetProperty(ref _showInlineUpload, value))
+                OnPropertyChanged(nameof(UploadToggleButtonText));
+        }
+    }
+
+    public string UploadToggleButtonText => ShowInlineUpload ? "Cancel" : "+ Upload Image";
+    public bool CanSaveInlineImages => InlineStagedImages.Count > 0;
+
+    public string InlineUploadCategory
+    {
+        get => _inlineUploadCategory;
+        private set => SetProperty(ref _inlineUploadCategory, value);
+    }
+
+    public string? ImageUploadStatus
+    {
+        get => _imageUploadStatus;
+        private set
+        {
+            if (SetProperty(ref _imageUploadStatus, value))
+                OnPropertyChanged(nameof(HasImageUploadStatus));
+        }
+    }
+
+    public bool HasImageUploadStatus => !string.IsNullOrWhiteSpace(_imageUploadStatus);
+    public bool HasValidRecordRef => !string.IsNullOrWhiteSpace(_recordBillRefNo);
+
+    public TransactionDetailViewModel(
+        IAliasService aliasService,
+        ISalesService? salesService = null,
+        ISessionService? sessionService = null)
     {
         _aliasService = aliasService;
         _salesService = salesService;
+        _sessionService = sessionService;
         GoBackCommand = new Command(async () => await Shell.Current.GoToAsync(".."));
         OpenCollectDocCommand = new Command(async () => await OpenCollectDocAsync());
+        ToggleImageCommand = new Command<BillImageItemViewModel>(async item => await ToggleImageAsync(item));
+        ViewFullScreenCommand = new Command<BillImageItemViewModel>(async item => await ViewFullScreenAsync(item));
+        ShareImageCommand = new Command<BillImageItemViewModel>(async item => await ShareImageAsync(item));
+        DeleteImageCommand = new Command<BillImageItemViewModel>(async item => await DeleteImageAsync(item));
+        ToggleInlineUploadCommand = new Command(() =>
+        {
+            ImageUploadStatus = null;
+            ShowInlineUpload = !ShowInlineUpload;
+        });
+        SaveInlineImagesCommand = new Command(async () => await SaveInlineImagesAsync());
+
+        InlineStagedImages.CollectionChanged += (_, _) => OnPropertyChanged(nameof(CanSaveInlineImages));
     }
 
     public async void ApplyQueryAttributes(IDictionary<string, object> query)
@@ -112,6 +292,7 @@ public sealed class TransactionDetailViewModel : BaseViewModel, IQueryAttributab
                 ? await _salesService.GetPartyRuleBookAsync()
                 : PartyRuleBook.CreateDefault();
             PopulateFromRow(row, rules);
+            await LoadAttachedImagesAsync(allowRemoteRefresh: true);
         }
     }
 
@@ -127,6 +308,7 @@ public sealed class TransactionDetailViewModel : BaseViewModel, IQueryAttributab
         {
             var rules = await _salesService.GetPartyRuleBookAsync();
             PopulateFromRow(_currentRow, rules);
+            await LoadAttachedImagesAsync(allowRemoteRefresh: false);
         }
     }
 
@@ -139,9 +321,26 @@ public sealed class TransactionDetailViewModel : BaseViewModel, IQueryAttributab
         IsNegativeAmount = false;
         IsSaleRecord = false;
         _currentDocItem = null;
+        _recordBillRefNo = null;
+        _recordBillDate = DateTime.Today;
+        _recordKind = BillRecordKind.Sale;
+        _recordPartyId = null;
+        _recordPartyName = null;
+        _recordSalespersonId = null;
+        InlineUploadCategory = BillImageCategory.Sale;
 
         if (row.SaleItem is { } sale)
         {
+            _recordBillRefNo = sale.BillRefNo;
+            _recordBillDate = sale.BillDate;
+            _recordKind = BillRecordKind.Sale;
+            _recordPartyId = sale.PartyId;
+            _recordPartyName = sale.PartyName;
+            _recordSalespersonId = sale.SalespersonId;
+            InlineUploadCategory = sale.HasGrnRecorded || sale.GrnRequired == GrnRequired.Yes
+                ? BillImageCategory.PoGrn
+                : BillImageCategory.Receipt;
+
             IsSaleRecord = true;
             TransactionTypeLabel = "Sale Invoice";
             PrimaryTitle = string.IsNullOrWhiteSpace(sale.PartyName) ? "(No party name)" : sale.PartyName;
@@ -224,6 +423,14 @@ public sealed class TransactionDetailViewModel : BaseViewModel, IQueryAttributab
         }
         else if (row.ReturnItem is { } ret)
         {
+            _recordBillRefNo = ret.BillRefNo;
+            _recordBillDate = ret.BillDate;
+            _recordKind = BillRecordKind.Return;
+            _recordPartyId = ret.PartyId;
+            _recordPartyName = ret.PartyName;
+            _recordSalespersonId = ret.SalespersonId;
+            InlineUploadCategory = BillImageCategory.Return;
+
             var negativeAmount = -Math.Abs(ret.NetSales);
             TransactionTypeLabel = "Sales Return";
             StatusBadgeText = "Return";
@@ -246,6 +453,14 @@ public sealed class TransactionDetailViewModel : BaseViewModel, IQueryAttributab
         }
         else if (row.AmendmentItem is { } amd)
         {
+            _recordBillRefNo = amd.BillRefNo;
+            _recordBillDate = amd.BillDate;
+            _recordKind = BillRecordKind.Amendment;
+            _recordPartyId = amd.PartyId;
+            _recordPartyName = amd.PartyName;
+            _recordSalespersonId = null;
+            InlineUploadCategory = BillImageCategory.Amendment;
+
             TransactionTypeLabel = "Bill Amendment";
             StatusBadgeText = "Amendment";
             IsReturnOrAmendment = true;
@@ -290,5 +505,213 @@ public sealed class TransactionDetailViewModel : BaseViewModel, IQueryAttributab
     {
         if (!string.IsNullOrWhiteSpace(value))
             Fields.Add(new DetailFieldRow(label, value));
+    }
+
+    private async Task LoadAttachedImagesAsync(bool allowRemoteRefresh)
+    {
+        OnPropertyChanged(nameof(HasValidRecordRef));
+        AttachedImages.Clear();
+        NotifyImageCollectionChanged();
+
+        if (_salesService == null || string.IsNullOrWhiteSpace(_recordBillRefNo))
+            return;
+
+        IsLoadingImages = true;
+        try
+        {
+            var session = _sessionService != null ? await _sessionService.RestoreSessionAsync() : null;
+            var isAdmin = session?.Role == Role.Admin;
+            var currentUser = !string.IsNullOrWhiteSpace(session?.FullName) ? session.FullName : session?.Username;
+
+            var list = await _salesService.GetBillImagesForRecordAsync(
+                _recordBillRefNo,
+                _recordBillDate,
+                _recordKind,
+                allowRemoteRefresh);
+
+            // Every item starts strictly collapsed (IsExpanded = false) until user taps Open Image.
+            foreach (var img in list)
+            {
+                var canDelete = isAdmin ||
+                    (!string.IsNullOrWhiteSpace(currentUser) &&
+                     string.Equals(img.UploadedBy, currentUser, StringComparison.OrdinalIgnoreCase));
+                AttachedImages.Add(new BillImageItemViewModel(img, canDelete));
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning($"Failed loading attached bill images: {ex.Message}");
+        }
+        finally
+        {
+            IsLoadingImages = false;
+            NotifyImageCollectionChanged();
+        }
+    }
+
+    private async Task ToggleImageAsync(BillImageItemViewModel? item)
+    {
+        if (item == null || _salesService == null)
+            return;
+
+        if (item.IsExpanded)
+        {
+            item.IsExpanded = false;
+            item.PreviewSource = null;
+            item.DecompressedBytes = null;
+            return;
+        }
+
+        if (!await EnsureDecompressedAsync(item))
+            return;
+
+        var bytesCopy = item.DecompressedBytes!;
+        item.PreviewSource = ImageSource.FromStream(() => new MemoryStream(bytesCopy, writable: false));
+        item.IsExpanded = true;
+    }
+
+    private async Task ViewFullScreenAsync(BillImageItemViewModel? item)
+    {
+        if (item == null || Shell.Current == null)
+            return;
+
+        if (!await EnsureDecompressedAsync(item))
+            return;
+
+        var modal = new BillImageViewerModalPage(
+            $"{item.Category} · {item.FileName}",
+            item.MetaLine,
+            item.FileName,
+            item.DecompressedBytes!);
+
+        await Shell.Current.Navigation.PushModalAsync(modal);
+    }
+
+    private async Task ShareImageAsync(BillImageItemViewModel? item)
+    {
+        if (item == null || !await EnsureDecompressedAsync(item))
+            return;
+
+        try
+        {
+            var tempPath = Path.Combine(FileSystem.CacheDirectory, item.FileName);
+            await File.WriteAllBytesAsync(tempPath, item.DecompressedBytes!);
+            await Share.Default.RequestAsync(new ShareFileRequest
+            {
+                Title = item.FileName,
+                File = new ShareFile(tempPath)
+            });
+        }
+        catch (Exception ex)
+        {
+            item.ErrorMessage = $"Share failed: {ex.Message}";
+        }
+    }
+
+    private async Task DeleteImageAsync(BillImageItemViewModel? item)
+    {
+        if (item == null || _salesService == null || Shell.Current == null)
+            return;
+
+        var confirm = await Shell.Current.DisplayAlertAsync(
+            "Remove Image",
+            $"Remove '{item.FileName}' from this bill?",
+            "Remove",
+            "Cancel");
+        if (!confirm)
+            return;
+
+        item.IsLoading = true;
+        item.ErrorMessage = null;
+        try
+        {
+            var res = await _salesService.DeleteBillImageAsync(item.Attachment);
+            if (!res.Success)
+            {
+                item.ErrorMessage = res.ErrorMessage;
+                return;
+            }
+
+            AttachedImages.Remove(item);
+            NotifyImageCollectionChanged();
+        }
+        finally
+        {
+            item.IsLoading = false;
+        }
+    }
+
+    private async Task SaveInlineImagesAsync()
+    {
+        if (_salesService == null || string.IsNullOrWhiteSpace(_recordBillRefNo) || InlineStagedImages.Count == 0)
+            return;
+
+        ImageUploadStatus = null;
+        IsBusy = true;
+        try
+        {
+            var res = await _salesService.SaveBillImagesAsync(
+                _recordBillRefNo,
+                _recordBillDate,
+                _recordKind,
+                InlineStagedImages.ToList(),
+                _recordPartyId,
+                _recordPartyName,
+                _recordSalespersonId);
+
+            if (!res.Success)
+            {
+                ImageUploadStatus = res.ErrorMessage ?? "Image upload failed.";
+                return;
+            }
+
+            InlineStagedImages.Clear();
+            ShowInlineUpload = false;
+            ImageUploadStatus = res.Message;
+            await LoadAttachedImagesAsync(allowRemoteRefresh: false);
+        }
+        catch (Exception ex)
+        {
+            ImageUploadStatus = $"Image upload failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task<bool> EnsureDecompressedAsync(BillImageItemViewModel item)
+    {
+        if (item.DecompressedBytes is { Length: > 0 })
+            return true;
+
+        if (_salesService == null)
+            return false;
+
+        item.ErrorMessage = null;
+        item.IsLoading = true;
+        try
+        {
+            var opened = await _salesService.OpenAndDecompressBillImageAsync(item.Attachment);
+            if (!opened.Success || opened.ImageBytes == null || opened.ImageBytes.Length == 0)
+            {
+                item.ErrorMessage = opened.ErrorMessage ?? "Could not decompress image.";
+                return false;
+            }
+
+            item.DecompressedBytes = opened.ImageBytes;
+            return true;
+        }
+        finally
+        {
+            item.IsLoading = false;
+        }
+    }
+
+    private void NotifyImageCollectionChanged()
+    {
+        OnPropertyChanged(nameof(HasAttachedImages));
+        OnPropertyChanged(nameof(HasNoAttachedImages));
+        OnPropertyChanged(nameof(ImagesSectionTitle));
     }
 }

@@ -19,12 +19,8 @@
                    VerticalOptions="Center" />
             <Button Grid.Column="1"
                     Text="Close"
-                    Clicked="OnCloseClicked"
-                    FontSize="12"
-                    MinimumWidthRequest="0"
-                    Padding="12,8"
-                    BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                    TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
+                    Style="{StaticResource CompactButtonStyle}"
+                    Clicked="OnCloseClicked" />
         </Grid>
 
         <!-- Search input -->
@@ -38,14 +34,10 @@
             <Button x:Name="ClearButton"
                     Grid.Column="1"
                     Text="Clear"
+                    Style="{StaticResource CompactButtonStyle}"
                     Clicked="OnClearClicked"
                     IsVisible="False"
-                    FontSize="12"
-                    MinimumWidthRequest="0"
-                    Padding="12,8"
-                    VerticalOptions="Center"
-                    BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                    TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
+                    VerticalOptions="Center" />
         </Grid>
 
         <!-- Match count -->

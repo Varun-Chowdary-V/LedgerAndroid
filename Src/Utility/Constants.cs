@@ -37,6 +37,8 @@ public static class Constants
     public const string RetentionPolicyPendingSyncPrefKey = "retention_policy_pending_cloud_sync";
     public const string RetentionArchiveFileName = "retention_archive_v1.json.gz";
     public const string RetentionArchiveSummaryFileName = "retention_archive_summary_v1.json";
+    public const string BillImagesIndexFileName = "bill_images_index_v1.json";
+    public const string BillImagesCacheDirName = "bill_images_cache";
     public const string CloudWorkbookVersionPrefKey = "cloud_workbook_version";
     public const string CloudWorkbookUpdatedUtcPrefKey = "cloud_workbook_updated_utc";
     public const string UsersPendingSyncPrefKey = "users_pending_cloud_sync";

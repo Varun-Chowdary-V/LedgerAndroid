@@ -114,3 +114,24 @@ public sealed class CloudArchiveResult
     public byte[]? ArchiveGzipBytes { get; init; }
     public string? ErrorMessage { get; init; }
 }
+
+public sealed class CloudBillImagesIndexResult
+{
+    public bool Success { get; init; }
+    public List<BillImageAttachment> Images { get; init; } = new();
+    public string? ErrorMessage { get; init; }
+}
+
+public sealed class CloudBillImageUploadResult
+{
+    public bool Success { get; init; }
+    public BillImageAttachment? Image { get; init; }
+    public string? ErrorMessage { get; init; }
+}
+
+public sealed class CloudBillImageFetchResult
+{
+    public bool Success { get; init; }
+    public byte[]? CompressedBytes { get; init; }
+    public string? ErrorMessage { get; init; }
+}

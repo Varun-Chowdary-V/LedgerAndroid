@@ -13,40 +13,43 @@ public sealed class AliasService : IAliasService
 
         foreach (var sp in salespeople)
         {
-            if (!string.IsNullOrWhiteSpace(sp.Id))
-            {
-                _byId[sp.Id.Trim()] = sp;
-            }
+            AddSalesperson(sp);
         }
     }
 
     public Salesperson? GetSalespersonById(string salespersonId)
     {
-        if (string.IsNullOrWhiteSpace(salespersonId))
+        var normalized = IdGenerator.NormalizeSalespersonId(salespersonId);
+        if (string.IsNullOrEmpty(normalized))
             return null;
 
-        return _byId.TryGetValue(salespersonId.Trim(), out var sp) ? sp : null;
+        return _byId.TryGetValue(normalized, out var sp) ? sp : null;
     }
 
     public IReadOnlyList<Salesperson> GetAllSalespeople()
     {
         return _byId.Values
-            .Where(sp => !sp.IsAdminOnly)
+            .Where(sp => !sp.IsAdminOnly && IdGenerator.IsValidSalespersonId(sp.Id))
             .OrderBy(sp => sp.DisplayName)
             .ToList();
     }
 
     public bool IsAdminOnly(string salespersonId)
     {
-        return _byId.TryGetValue(salespersonId, out var sp) && sp.IsAdminOnly;
+        var normalized = IdGenerator.NormalizeSalespersonId(salespersonId);
+        return !string.IsNullOrEmpty(normalized) && _byId.TryGetValue(normalized, out var sp) && sp.IsAdminOnly;
     }
 
     public void AddSalesperson(Salesperson sp)
     {
-        if (sp == null || string.IsNullOrWhiteSpace(sp.Id))
+        if (sp == null)
             return;
 
-        var key = sp.Id.Trim();
+        var key = IdGenerator.NormalizeSalespersonId(sp.Id);
+        if (string.IsNullOrEmpty(key))
+            return;
+
+        sp.Id = key;
         _byId[key] = sp;
     }
 }

@@ -1,22 +1,27 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:views="clr-namespace:LedgerAndroid.Src.Views"
              xmlns:viewmodels="clr-namespace:LedgerAndroid.Src.ViewModels"
              x:Class="LedgerAndroid.Src.Views.TransactionDetailPage"
+             x:Name="DetailPageRoot"
              x:DataType="viewmodels:TransactionDetailViewModel"
              Title="Transaction Details">
 
-    <ScrollView>
-        <VerticalStackLayout Padding="16" Spacing="16" MaximumWidthRequest="1040" HorizontalOptions="Fill">
-
+    <Grid RowDefinitions="Auto,*">
+        <!-- Pinned Navigation Header -->
+        <VerticalStackLayout Grid.Row="0"
+                             Padding="{OnPlatform Default='16,12,16,8', WinUI='20,12,20,8'}"
+                             MaximumWidthRequest="{OnPlatform Default='1040', WinUI='860'}"
+                             HorizontalOptions="Fill">
             <Button Text="Back to Transactions"
+                    Style="{StaticResource CompactButtonStyle}"
                     Command="{Binding GoBackCommand}"
-                    FontSize="13"
-                    Padding="12,8"
-                    HorizontalOptions="Start"
-                    BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                    TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"
-                    CornerRadius="8" />
+                    HorizontalOptions="Start" />
+        </VerticalStackLayout>
+
+        <ScrollView Grid.Row="1">
+            <VerticalStackLayout Padding="{OnPlatform Default='16,6,16,16', WinUI='20,6,20,16'}" Spacing="14" MaximumWidthRequest="{OnPlatform Default='1040', WinUI='860'}" HorizontalOptions="Fill">
 
             <!-- Hero Summary Card -->
             <Border Padding="16" StrokeShape="RoundRectangle 12"
@@ -90,10 +95,175 @@
                     <Button Text="Enter / Update PO &amp; GRN"
                             IsVisible="{Binding IsSaleRecord}"
                             Command="{Binding OpenCollectDocCommand}"
+                            HorizontalOptions="{OnPlatform Default='Fill', WinUI='Start'}"
                             FontSize="13"
-                            Padding="12,10"
-                            CornerRadius="8"
+                            Padding="16,8"
+                            CornerRadius="{OnPlatform Default='8', WinUI='6'}"
                             Margin="0,6,0,0" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Compressed Bill / GRN / PO / Receipt Images Card (Collapsed by default) -->
+            <Border Padding="16"
+                    StrokeShape="RoundRectangle 12"
+                    IsVisible="{Binding HasValidRecordRef}">
+                <VerticalStackLayout Spacing="10">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <Label Grid.Column="0"
+                               Text="{Binding ImagesSectionTitle}"
+                               Style="{StaticResource SectionTitle}"
+                               FontSize="16"
+                               LineBreakMode="TailTruncation"
+                               MaxLines="1"
+                               VerticalOptions="Center" />
+                        <Button Grid.Column="1"
+                                Text="{Binding UploadToggleButtonText}"
+                                Style="{StaticResource CompactButtonStyle}"
+                                Command="{Binding ToggleInlineUploadCommand}"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}"
+                                TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                                VerticalOptions="Center" />
+                    </Grid>
+
+                    <VerticalStackLayout Spacing="8" IsVisible="{Binding ShowInlineUpload}">
+                        <views:BillImageUploadView Title="Attach Compressed Image"
+                                                   Category="{Binding InlineUploadCategory}"
+                                                   StagedImages="{Binding InlineStagedImages}" />
+                        <Button Text="Save Uploaded Images"
+                                IsVisible="{Binding CanSaveInlineImages}"
+                                Command="{Binding SaveInlineImagesCommand}"
+                                IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
+                                Style="{StaticResource CompactButtonStyle}"
+                                HorizontalOptions="{OnPlatform Default='Fill', WinUI='Start'}"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                                TextColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource PrimaryDarkText}}" />
+                    </VerticalStackLayout>
+
+                    <Label Text="{Binding ImageUploadStatus}"
+                           IsVisible="{Binding HasImageUploadStatus}"
+                           FontSize="12"
+                           FontFamily="OpenSansSemibold"
+                           TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+
+                    <HorizontalStackLayout Spacing="8" IsVisible="{Binding IsLoadingImages}">
+                        <ActivityIndicator IsRunning="{Binding IsLoadingImages}"
+                                           HeightRequest="18"
+                                           WidthRequest="18"
+                                           Color="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                                           VerticalOptions="Center" />
+                        <Label Text="Checking bill images..."
+                               Style="{StaticResource CaptionText}"
+                               FontSize="12"
+                               VerticalOptions="Center" />
+                    </HorizontalStackLayout>
+
+                    <Label Text="No images uploaded for this bill yet."
+                           IsVisible="{Binding HasNoAttachedImages}"
+                           Style="{StaticResource CaptionText}"
+                           FontSize="12" />
+
+                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding AttachedImages}"
+                                         Spacing="10"
+                                         IsVisible="{Binding HasAttachedImages}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="viewmodels:BillImageItemViewModel">
+                                <Border Padding="12"
+                                        StrokeShape="RoundRectangle 10"
+                                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}">
+                                    <VerticalStackLayout Spacing="8">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                            <VerticalStackLayout Grid.Column="0" Spacing="3" VerticalOptions="Center">
+                                                <HorizontalStackLayout Spacing="6">
+                                                    <Border Padding="8,2"
+                                                            StrokeThickness="0"
+                                                            StrokeShape="RoundRectangle 8"
+                                                            BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}"
+                                                            VerticalOptions="Center">
+                                                        <Label Text="{Binding Category}"
+                                                               FontSize="10"
+                                                               FontFamily="OpenSansSemibold"
+                                                               TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                                                    </Border>
+                                                    <Label Text="{Binding FileName}"
+                                                           FontSize="13"
+                                                           FontFamily="OpenSansSemibold"
+                                                           LineBreakMode="TailTruncation"
+                                                           MaxLines="1"
+                                                           VerticalOptions="Center" />
+                                                </HorizontalStackLayout>
+                                                <Label Text="{Binding MetaLine}"
+                                                       Style="{StaticResource CaptionText}"
+                                                       FontSize="11"
+                                                       LineBreakMode="WordWrap" />
+                                            </VerticalStackLayout>
+
+                                            <Button Grid.Column="1"
+                                                    Text="{Binding ToggleButtonText}"
+                                                    Style="{StaticResource CompactButtonStyle}"
+                                                    IsEnabled="{Binding IsNotLoading}"
+                                                    Command="{Binding Source={RelativeSource AncestorType={x:Type viewmodels:TransactionDetailViewModel}}, Path=ToggleImageCommand}"
+                                                    CommandParameter="{Binding .}"
+                                                    BackgroundColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                                                    TextColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource PrimaryDarkText}}"
+                                                    VerticalOptions="Center" />
+                                        </Grid>
+
+                                        <HorizontalStackLayout Spacing="8" IsVisible="{Binding IsLoading}">
+                                            <ActivityIndicator IsRunning="{Binding IsLoading}"
+                                                               HeightRequest="18"
+                                                               WidthRequest="18"
+                                                               Color="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                                                               VerticalOptions="Center" />
+                                            <Label Text="Decompressing image..."
+                                                   Style="{StaticResource CaptionText}"
+                                                   FontSize="12"
+                                                   VerticalOptions="Center" />
+                                        </HorizontalStackLayout>
+
+                                        <Label Text="{Binding ErrorMessage}"
+                                               IsVisible="{Binding HasError}"
+                                               FontSize="12"
+                                               TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}" />
+
+                                        <!-- Expanded ONLY after Open Image decompresses it -->
+                                        <VerticalStackLayout Spacing="8" IsVisible="{Binding IsExpanded}">
+                                            <Border Padding="6"
+                                                    StrokeShape="RoundRectangle 8"
+                                                    BackgroundColor="{AppThemeBinding Light={StaticResource CardSurface}, Dark={StaticResource CardSurfaceDark}}">
+                                                <Image Source="{Binding PreviewSource}"
+                                                       Aspect="AspectFit"
+                                                       MaximumHeightRequest="{OnPlatform Default='420', WinUI='520'}"
+                                                       HorizontalOptions="Fill" />
+                                            </Border>
+
+                                            <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8">
+                                                <Button Grid.Column="0"
+                                                        Text="Full View"
+                                                        Style="{StaticResource CompactButtonStyle}"
+                                                        Command="{Binding Source={RelativeSource AncestorType={x:Type viewmodels:TransactionDetailViewModel}}, Path=ViewFullScreenCommand}"
+                                                        CommandParameter="{Binding .}"
+                                                        BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}"
+                                                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                                                <Button Grid.Column="1"
+                                                        Text="Share"
+                                                        Style="{StaticResource CompactButtonStyle}"
+                                                        Command="{Binding Source={RelativeSource AncestorType={x:Type viewmodels:TransactionDetailViewModel}}, Path=ShareImageCommand}"
+                                                        CommandParameter="{Binding .}" />
+                                                <Button Grid.Column="3"
+                                                        Text="Remove"
+                                                        Style="{StaticResource CompactButtonStyle}"
+                                                        IsVisible="{Binding CanDelete}"
+                                                        Command="{Binding Source={RelativeSource AncestorType={x:Type viewmodels:TransactionDetailViewModel}}, Path=DeleteImageCommand}"
+                                                        CommandParameter="{Binding .}"
+                                                        BackgroundColor="{AppThemeBinding Light={StaticResource DangerContainer}, Dark={StaticResource DangerContainerDark}}"
+                                                        TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}" />
+                                            </Grid>
+                                        </VerticalStackLayout>
+                                    </VerticalStackLayout>
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
                 </VerticalStackLayout>
             </Border>
 
@@ -132,7 +302,8 @@
                 </VerticalStackLayout>
             </Border>
 
-        </VerticalStackLayout>
-    </ScrollView>
+            </VerticalStackLayout>
+        </ScrollView>
+    </Grid>
 
 </ContentPage>

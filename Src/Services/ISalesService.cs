@@ -93,7 +93,35 @@ public interface ISalesService
     Task<RetentionExecutionResult> RunDeduplicationAndRetentionAsync(bool syncToCloud = true, CancellationToken ct = default);
     Task<RetentionArchiveSummary> GetRetentionArchiveSummaryAsync(CancellationToken ct = default);
     Task<ReportExportResult> ExportCompressedArchiveAsync(CancellationToken ct = default);
+    Task<LedgerDateBounds> GetLedgerDateBoundsAsync(string? salespersonId = null, CancellationToken ct = default);
+    Task<LedgerExportSnapshot> GetLedgerExportSnapshotAsync(SalesFilter filter, CancellationToken ct = default);
     Task<OperationResult> DeleteCompressedArchiveAsync(CancellationToken ct = default);
+
+    // Compressed Bill / GRN / PO / Receipt / Return / Amendment images
+    Task<OperationResult> SaveBillImagesAsync(
+        string billRefNo,
+        DateTime billDate,
+        string recordKind,
+        IReadOnlyList<StagedBillImage> stagedImages,
+        string? partyId = null,
+        string? partyName = null,
+        string? salespersonId = null,
+        CancellationToken ct = default);
+
+    Task<IReadOnlyList<BillImageAttachment>> GetBillImagesForRecordAsync(
+        string billRefNo,
+        DateTime billDate,
+        string? recordKind = null,
+        bool allowRemoteRefresh = true,
+        CancellationToken ct = default);
+
+    Task<BillImageOpenResult> OpenAndDecompressBillImageAsync(
+        BillImageAttachment image,
+        CancellationToken ct = default);
+
+    Task<OperationResult> DeleteBillImageAsync(
+        BillImageAttachment image,
+        CancellationToken ct = default);
 }
 
 public enum DocumentCollectionFilter
@@ -163,6 +191,7 @@ public sealed class DocumentOverviewSummary
     public int OldPendingCount { get; init; }
     public decimal OldPendingAmount { get; init; }
     public List<PartyPendingSummary> PendingParties { get; init; } = new();
+    public List<PartyPendingSummary> OldPendingParties { get; init; } = new();
 }
 
 public sealed record SaleOrReturnItem(DateTime BillDate, decimal NetSales, string PartyName, string BillRefNo, Sale? SaleItem = null, Return? ReturnItem = null);

@@ -8,36 +8,34 @@
              x:DataType="viewmodels:AnalyticsViewModel"
              Title="Analytics">
 
-    <ScrollView x:Name="PageScrollView" SizeChanged="OnPageSizeChanged">
-        <VerticalStackLayout x:Name="RootLayout" Padding="16" Spacing="16" MaximumWidthRequest="1480" HorizontalOptions="Fill">
-
+    <Grid x:Name="RootGrid" RowDefinitions="Auto,*" SizeChanged="OnPageSizeChanged">
+        <!-- Pinned Header & Status -->
+        <VerticalStackLayout Grid.Row="0"
+                             Padding="{OnPlatform Default='16,12,16,8', WinUI='20,12,20,8'}"
+                             Spacing="8"
+                             MaximumWidthRequest="1480"
+                             HorizontalOptions="Fill">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
-                    <Label Text="{Binding HeaderTitle}" Style="{StaticResource PageTitle}" LineBreakMode="TailTruncation" MaxLines="1" />
-                    <Label Text="{Binding HeaderSubtitle}" Style="{StaticResource CaptionText}" LineBreakMode="TailTruncation" MaxLines="1" />
-                </VerticalStackLayout>
-                <HorizontalStackLayout Grid.Column="1" Spacing="8" VerticalOptions="Center">
+                <Grid Grid.Column="0" RowDefinitions="Auto,Auto" RowSpacing="2" VerticalOptions="Center">
+                    <Label Grid.Row="0" Text="{Binding HeaderTitle}" Style="{StaticResource PageTitle}" LineBreakMode="TailTruncation" MaxLines="1" />
+                    <Label Grid.Row="1" Text="{Binding HeaderSubtitle}" Style="{StaticResource CaptionText}" LineBreakMode="TailTruncation" MaxLines="1" />
+                </Grid>
+                <HorizontalStackLayout Grid.Column="1" Spacing="6" VerticalOptions="Center">
                     <Button Text="Export .xlsx"
+                            Style="{StaticResource CompactButtonStyle}"
                             Command="{Binding ExportAnalyticsCommand}"
                             IsVisible="{Binding CanExport}"
                             IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
-                            FontSize="12"
-                            MinimumWidthRequest="0"
-                            Padding="12,8"
-                            CornerRadius="8"
                             BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
                             TextColor="{AppThemeBinding Light={StaticResource TextOnPrimary}, Dark={StaticResource PrimaryDarkText}}" />
                     <Button Text="Refresh"
+                            Style="{StaticResource CompactButtonStyle}"
                             Command="{Binding ManualRefreshCommand}"
                             IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
-                            FontSize="13"
-                            MinimumWidthRequest="0"
-                            Padding="14,8"
-                            CornerRadius="8" />
+                            BackgroundColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                            TextColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource PrimaryDarkText}}" />
                 </HorizontalStackLayout>
             </Grid>
-
-            <views:PeriodFilterView BindingContext="{Binding Period}" />
 
             <views:LoadingBarView IsLoading="{Binding IsBusy}"
                                   LoadingText="Loading analytics..." />
@@ -53,21 +51,29 @@
                            FontFamily="OpenSansSemibold" FontSize="12" LineBreakMode="WordWrap" VerticalOptions="Center" />
                     <Button Grid.Column="1"
                             Text="Open / Share"
+                            Style="{StaticResource CompactButtonStyle}"
                             Command="{Binding OpenExportedReportCommand}"
                             IsVisible="{Binding HasExportedFile}"
-                            FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="34" Padding="10,6" VerticalOptions="Center" />
+                            BackgroundColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                            TextColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource PrimaryDarkText}}"
+                            VerticalOptions="Center" />
                     <Button Grid.Column="2"
                             Text="Dismiss"
+                            Style="{StaticResource CompactButtonStyle}"
                             Command="{Binding DismissExportMessageCommand}"
-                            FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="34" Padding="10,6" VerticalOptions="Center"
-                            BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                            TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
+                            VerticalOptions="Center" />
                 </Grid>
             </Border>
 
             <Label Text="{Binding ErrorMessage}"
                    TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
                    IsVisible="{Binding ErrorMessage, Converter={StaticResource StringIsNotNullOrEmptyConverter}}" />
+        </VerticalStackLayout>
+
+        <ScrollView x:Name="PageScrollView" Grid.Row="1">
+            <VerticalStackLayout x:Name="RootLayout" Padding="{OnPlatform Default='16,6,16,16', WinUI='20,6,20,16'}" Spacing="14" MaximumWidthRequest="1480" HorizontalOptions="Fill">
+
+                <views:PeriodFilterView BindingContext="{Binding Period}" />
 
             <!-- Skeleton Loading -->
             <VerticalStackLayout x:Name="SkeletonSection"
@@ -199,14 +205,11 @@
                                 Text="‹"
                                 Clicked="OnPrevCarouselClicked"
                                 IsVisible="False"
-                                FontSize="15"
-                                MinimumWidthRequest="34"
-                                MinimumHeightRequest="34"
-                                Padding="8,2"
-                                CornerRadius="8"
-                                VerticalOptions="Center"
-                                BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
+                                Style="{StaticResource CompactButtonStyle}"
+                                FontSize="16"
+                                WidthRequest="38"
+                                Padding="0"
+                                VerticalOptions="Center" />
                         <Label x:Name="CarouselCounterLabel"
                                Grid.Column="2"
                                Text=""
@@ -218,20 +221,17 @@
                                 Text="›"
                                 Clicked="OnNextCarouselClicked"
                                 IsVisible="False"
-                                FontSize="15"
-                                MinimumWidthRequest="34"
-                                MinimumHeightRequest="34"
-                                Padding="8,2"
-                                CornerRadius="8"
-                                VerticalOptions="Center"
-                                BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
+                                Style="{StaticResource CompactButtonStyle}"
+                                FontSize="16"
+                                WidthRequest="38"
+                                Padding="0"
+                                VerticalOptions="Center" />
                     </Grid>
 
                     <CollectionView x:Name="SalespersonCarousel"
                                     ItemsSource="{Binding SalespersonCards}"
                                     HeightRequest="{Binding SalespersonCarouselHeight}"
-                                    HorizontalScrollBarVisibility="Never"
+                                    HorizontalScrollBarVisibility="{OnPlatform Default='Never', WinUI='Default'}"
                                     Scrolled="SalespersonCarousel_Scrolled"
                                     SizeChanged="SalespersonCarousel_SizeChanged">
                         <CollectionView.ItemsLayout>
@@ -262,12 +262,10 @@
                                             </VerticalStackLayout>
                                             <Button Grid.Column="1"
                                                     Text="View ›"
-                                                    FontSize="12"
-                                                    MinimumWidthRequest="0"
-                                                    MinimumHeightRequest="36"
-                                                    Padding="12,6"
+                                                    Style="{StaticResource CompactButtonStyle}"
+                                                    BackgroundColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                                                    TextColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource PrimaryDarkText}}"
                                                     VerticalOptions="Center"
-                                                    CornerRadius="6"
                                                     Command="{Binding Source={RelativeSource AncestorType={x:Type viewmodels:AnalyticsViewModel}}, Path=OpenSalespersonCardCommand}"
                                                     CommandParameter="{Binding .}" />
                                         </Grid>
@@ -320,6 +318,7 @@
             <!-- Transactions (Sales / Paid / Not Recorded / Returns / Amendments) -->
             <views:TransactionsView x:Name="TransactionsSection" BindingContext="{Binding Transactions}" />
 
-        </VerticalStackLayout>
-    </ScrollView>
+            </VerticalStackLayout>
+        </ScrollView>
+    </Grid>
 </ContentPage>

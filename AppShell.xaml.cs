@@ -78,7 +78,7 @@ public partial class AppShell : Shell
         SetFlyoutItemIsVisible(ProfileItem, user is not null);
         SetFlyoutItemIsVisible(ManageAccountsItem, user?.Role == Role.Admin);
         SetFlyoutItemIsVisible(UploadExcelItem, user?.Role == Role.Admin);
-        SetFlyoutItemIsVisible(SettingsItem, user is not null);
+        SetFlyoutItemIsVisible(SettingsItem, user?.Role == Role.Admin);
         SetFlyoutItemIsVisible(LogoutMenuItem, user is not null);
 
         if (user is null)

@@ -34,11 +34,26 @@ public class SalespersonDashboardViewModel : BaseViewModel, IQueryAttributable
     private decimal _oldPendingAmount;
     private bool _isCustomNoData;
     private bool _isInitialLoading = true;
+    private bool _showOldPending;
     private string _customEmptyTitle = "No data";
     private string _customEmptySubtitle = "No matching records in the selected custom range.";
 
     public event Action? ScrollToDocumentsRequested;
     public event Action? ScrollToOldPendingRequested;
+
+    public bool ShowOldPending
+    {
+        get => _showOldPending;
+        private set
+        {
+            if (SetProperty(ref _showOldPending, value))
+                OnPropertyChanged(nameof(OldPendingToggleButtonText));
+        }
+    }
+
+    public string OldPendingToggleButtonText => ShowOldPending
+        ? "Hide Old PO / GRN"
+        : "Show Old PO / GRN";
 
     public PeriodSelector Period { get; } = new();
     public DocumentTrackingList Documents { get; }
@@ -55,12 +70,12 @@ public class SalespersonDashboardViewModel : BaseViewModel, IQueryAttributable
     public string PendingDeliveredCountDisplay =>
         Period.IsCustomMode && _pendingDeliveredCount == 0
             ? "No pending bills"
-            : $"{_pendingDeliveredCount:N0} delivered bills needing PO / GRN";
+            : $"{_pendingDeliveredCount:N0} delivered bills (≤ 1 mo) needing PO / GRN";
 
     public string AwaitingDeliveryDisplay =>
         Period.IsCustomMode && _awaitingDeliveryCount == 0 ? "₹0" : CurrencyFormatter.Format(_awaitingDeliveryAmount);
     public string AwaitingDeliveryCountDisplay =>
-        $"{_awaitingDeliveryCount:N0} stock not delivered yet";
+        $"{_awaitingDeliveryCount:N0} not delivered (≤ 1 mo)";
 
     public string CollectedDisplay =>
         Period.IsCustomMode && _collectedCount == 0 ? "₹0" : CurrencyFormatter.Format(_collectedAmount);
@@ -124,6 +139,7 @@ public class SalespersonDashboardViewModel : BaseViewModel, IQueryAttributable
     public ICommand OpenAnalyticsCommand { get; }
     public ICommand FilterDocumentsCommand { get; }
     public ICommand ScrollToOldPendingCommand { get; }
+    public ICommand ToggleOldPendingCommand { get; }
 
     public SalespersonDashboardViewModel(
         ISalesService salesService,
@@ -144,7 +160,8 @@ public class SalespersonDashboardViewModel : BaseViewModel, IQueryAttributable
         }));
         OpenAnalyticsCommand = new Command(async () => await OpenAnalyticsAsync());
         FilterDocumentsCommand = new Command<string>(async key => await FilterDocumentsAsync(key));
-        ScrollToOldPendingCommand = new Command(() => ScrollToOldPendingRequested?.Invoke());
+        ScrollToOldPendingCommand = new Command(async () => await OpenAndScrollToOldPendingAsync());
+        ToggleOldPendingCommand = new Command(async () => await ToggleOldPendingAsync());
 
         Documents = new DocumentTrackingList(
             _salesService,
@@ -236,7 +253,8 @@ public class SalespersonDashboardViewModel : BaseViewModel, IQueryAttributable
                 Documents.UpdatePendingPartyChips(Array.Empty<PartyPendingSummary>());
                 OldDocuments.UpdatePendingPartyChips(Array.Empty<PartyPendingSummary>());
                 await Documents.ReloadAsync();
-                await OldDocuments.ReloadAsync();
+                if (ShowOldPending)
+                    await OldDocuments.ReloadAsync();
                 return;
             }
 
@@ -265,9 +283,10 @@ public class SalespersonDashboardViewModel : BaseViewModel, IQueryAttributable
 
             RefreshSummaryDisplayProperties();
             Documents.UpdatePendingPartyChips(overview.PendingParties);
-            OldDocuments.UpdatePendingPartyChips(overview.PendingParties);
+            OldDocuments.UpdatePendingPartyChips(overview.OldPendingParties);
             await Documents.ReloadAsync();
-            await OldDocuments.ReloadAsync();
+            if (ShowOldPending)
+                await OldDocuments.ReloadAsync();
         }
         catch (Exception ex)
         {
@@ -279,6 +298,23 @@ public class SalespersonDashboardViewModel : BaseViewModel, IQueryAttributable
             IsInitialLoading = false;
             IsBusy = false;
         }
+    }
+
+    private async Task ToggleOldPendingAsync()
+    {
+        ShowOldPending = !ShowOldPending;
+        if (ShowOldPending)
+            await OldDocuments.ReloadAsync();
+    }
+
+    private async Task OpenAndScrollToOldPendingAsync()
+    {
+        if (!ShowOldPending)
+        {
+            ShowOldPending = true;
+            await OldDocuments.ReloadAsync();
+        }
+        ScrollToOldPendingRequested?.Invoke();
     }
 
     public async Task RefreshDataAsync()

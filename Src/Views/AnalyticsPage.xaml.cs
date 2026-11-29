@@ -9,9 +9,21 @@ public partial class AnalyticsPage : ContentPage
     private const string SkeletonPulseKey = "AnalyticsSkeletonPulse";
     private const int MaxVisibleIndicators = 8;
 
+#if WINDOWS
+    private static readonly TimeSpan AutoSwipeInterval = TimeSpan.FromSeconds(5.5);
+    private static readonly TimeSpan UserScrollCooldown = TimeSpan.FromSeconds(7);
+    private static readonly TimeSpan AnimationLockDuration = TimeSpan.FromMilliseconds(950);
+    private const uint CarouselWrapFadeOutMs = 260;
+    private const uint CarouselWrapFadeInMs = 340;
+    private const uint CounterPulseDurationMs = 520;
+#else
     private static readonly TimeSpan AutoSwipeInterval = TimeSpan.FromSeconds(4.0);
     private static readonly TimeSpan UserScrollCooldown = TimeSpan.FromSeconds(6);
     private static readonly TimeSpan AnimationLockDuration = TimeSpan.FromMilliseconds(750);
+    private const uint CarouselWrapFadeOutMs = 160;
+    private const uint CarouselWrapFadeInMs = 220;
+    private const uint CounterPulseDurationMs = 420;
+#endif
 
     private IDispatcherTimer? _carouselTimer;
     private int _carouselIndex;
@@ -80,7 +92,7 @@ public partial class AnalyticsPage : ContentPage
             if (BindingContext is AnalyticsViewModel vm && vm.SalespersonCards.Count > 0)
             {
                 _isProgrammaticScroll = true;
-                SalespersonCarousel.ScrollTo(0, position: ScrollToPosition.Start, animate: false);
+                SmoothScrollHelper.ResetCarouselToStart(SalespersonCarousel);
                 Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(200), () => _isProgrammaticScroll = false);
             }
         });
@@ -88,7 +100,7 @@ public partial class AnalyticsPage : ContentPage
 
     private void OnPageSizeChanged(object? sender, EventArgs e)
     {
-        var width = PageScrollView.Width;
+        var width = RootGrid.Width > 0 ? RootGrid.Width : PageScrollView.Width;
         if (width <= 0)
             return;
 
@@ -231,10 +243,10 @@ public partial class AnalyticsPage : ContentPage
 
         if (nextIndex == 0 && vm.SalespersonCards.Count > 2)
         {
-            await SalespersonCarousel.FadeToAsync(0.35, 160, Easing.CubicOut);
-            SalespersonCarousel.ScrollTo(0, position: ScrollToPosition.Start, animate: false);
+            await SalespersonCarousel.FadeToAsync(0.35, CarouselWrapFadeOutMs, Easing.CubicInOut);
+            SmoothScrollHelper.ResetCarouselToStart(SalespersonCarousel);
             UpdateCounterAndIndicators();
-            await SalespersonCarousel.FadeToAsync(1.0, 220, Easing.CubicOut);
+            await SalespersonCarousel.FadeToAsync(1.0, CarouselWrapFadeInMs, Easing.CubicInOut);
         }
         else
         {
@@ -243,7 +255,7 @@ public partial class AnalyticsPage : ContentPage
         }
 
         new Animation(v => CarouselCounterLabel.Opacity = v, 0.45, 1.0)
-            .Commit(CarouselCounterLabel, "CounterPulse", length: 420, easing: Easing.CubicOut);
+            .Commit(CarouselCounterLabel, "CounterPulse", length: CounterPulseDurationMs, easing: Easing.CubicOut);
 
         Dispatcher.DispatchDelayed(AnimationLockDuration, () => _isProgrammaticScroll = false);
     }

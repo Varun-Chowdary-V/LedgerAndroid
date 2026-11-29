@@ -131,6 +131,16 @@ public static class PartyDocumentRuleExtensions
     public static bool RequiresGrn(this DocumentRequirementMode mode) =>
         mode is DocumentRequirementMode.PoAndGrnRequired or DocumentRequirementMode.GrnOnlyRequired;
 
+    /// <summary>
+    /// Sort priority for Party Chain list: PO + GRN first (0), GRN Only second (1), Not Needed / others last (2).
+    /// </summary>
+    public static int GetSortRank(this DocumentRequirementMode mode) => mode switch
+    {
+        DocumentRequirementMode.PoAndGrnRequired => 0,
+        DocumentRequirementMode.GrnOnlyRequired => 1,
+        _ => 2
+    };
+
     public static ResolvedDocumentRequirement ResolveRequirement(this PartyRuleBook? rules, Sale sale)
     {
         var effective = rules ?? PartyRuleBook.CreateDefault();

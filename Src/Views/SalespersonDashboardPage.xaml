@@ -7,80 +7,88 @@
              x:DataType="viewmodels:SalespersonDashboardViewModel"
              Title="PO &amp; GRN Collection">
 
-    <ScrollView x:Name="PageScrollView" SizeChanged="OnPageSizeChanged">
-        <VerticalStackLayout Padding="16" Spacing="16" MaximumWidthRequest="1480" HorizontalOptions="Fill">
-
+    <Grid x:Name="RootGrid" RowDefinitions="Auto,*" SizeChanged="OnPageSizeChanged">
+        <!-- Pinned Header & Command Bar -->
+        <VerticalStackLayout Grid.Row="0"
+                             Padding="{OnPlatform Default='12,8,12,6', WinUI='20,12,20,8'}"
+                             Spacing="{OnPlatform Default='6', WinUI='8'}"
+                             MaximumWidthRequest="1480"
+                             HorizontalOptions="Fill">
             <!-- Back button when Admin opened in View-as mode -->
             <Button Text="Back to Analytics / Admin"
+                    Style="{StaticResource CompactButtonStyle}"
                     Command="{Binding GoBackCommand}"
                     IsVisible="{Binding CanGoBack}"
-                    FontSize="13"
-                    Padding="12,8"
-                    HorizontalOptions="Start"
-                    BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                    TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"
-                    CornerRadius="8" />
+                    HorizontalOptions="Start" />
 
-            <!-- Header + Quick Action Buttons -->
-            <VerticalStackLayout Spacing="10">
-                <Label Text="{Binding SalespersonName}"
+            <!-- Header + Compact Desktop Command Bar -->
+            <Grid x:Name="HeaderCommandGrid" ColumnDefinitions="*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="{OnPlatform Default='6', WinUI='8'}">
+                <Label Grid.Row="0" Grid.Column="0"
+                       Text="{Binding SalespersonName}"
                        Style="{StaticResource PageTitle}"
-                       FontSize="20"
-                       MaxLines="2"
+                       FontSize="{OnPlatform Default='18', WinUI='21'}"
+                       MaxLines="1"
+                       VerticalOptions="Center"
                        LineBreakMode="TailTruncation" />
-                <Grid x:Name="ActionToolbarGrid" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="8">
-                    <Button x:Name="RefreshBtn" Grid.Row="0" Grid.Column="0"
+                <Grid x:Name="ActionToolbarGrid" Grid.Row="1" Grid.Column="0" ColumnDefinitions="1.15*,0.65*,0.5*,1.4*" RowDefinitions="Auto,Auto" ColumnSpacing="6" RowSpacing="6">
+                    <Grid.Resources>
+                        <Style x:Key="DashboardActionButton" TargetType="Button" BasedOn="{StaticResource CompactButtonStyle}">
+                            <Setter Property="Padding" Value="{OnPlatform Default='8,0', WinUI='14,0'}" />
+                            <Setter Property="VerticalOptions" Value="Center" />
+                        </Style>
+                    </Grid.Resources>
+                    <Button x:Name="RefreshBtn" Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="2"
                             Text="{Binding RefreshButtonText}"
+                            Style="{StaticResource DashboardActionButton}"
                             Command="{Binding ManualRefreshCommand}"
                             IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
-                            FontSize="12"
-                            MinimumWidthRequest="0"
-                            MinimumHeightRequest="40"
-                            Padding="8,8"
-                            CornerRadius="8"
-                            VerticalOptions="Fill"
-                            BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
                             TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
-                    <Button x:Name="EnterPoGrnBtn" Grid.Row="0" Grid.Column="1"
+                    <Button x:Name="EnterPoGrnBtn" Grid.Row="0" Grid.Column="2" Grid.ColumnSpan="2"
                             Text="Enter PO / GRN"
+                            Style="{StaticResource DashboardActionButton}"
                             Command="{Binding OpenPoGrnEntryCommand}"
-                            FontSize="12"
-                            MinimumWidthRequest="0"
-                            MinimumHeightRequest="40"
-                            Padding="8,8"
-                            CornerRadius="8"
-                            VerticalOptions="Fill"
                             BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
                             TextColor="{AppThemeBinding Light={StaticResource TextOnPrimary}, Dark={StaticResource PrimaryDarkText}}" />
-                    <Button x:Name="AllEntryBtn" Grid.Row="1" Grid.Column="0"
-                            Text="All Data Entry"
+                    <Button x:Name="AllEntryBtn" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="1"
+                            Text="{OnPlatform Default='Data Entry', WinUI='All Data Entry'}"
+                            Style="{StaticResource DashboardActionButton}"
                             Command="{Binding OpenDataEntryCommand}"
-                            FontSize="12"
-                            MinimumWidthRequest="0"
-                            MinimumHeightRequest="40"
-                            Padding="8,8"
-                            CornerRadius="8"
-                            VerticalOptions="Fill"
                             BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}"
                             TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
-                    <Button x:Name="AnalyticsBtn" Grid.Row="1" Grid.Column="1"
+                    <Button x:Name="AnalyticsBtn" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2"
                             Text="Analytics ›"
-                            Command="{Binding OpenAnalyticsCommand}"
-                            FontSize="12"
-                            MinimumWidthRequest="0"
-                            MinimumHeightRequest="40"
-                            Padding="8,8"
-                            CornerRadius="8"
-                            VerticalOptions="Fill" />
+                            Style="{StaticResource DashboardActionButton}"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                            TextColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource PrimaryDarkText}}"
+                            Command="{Binding OpenAnalyticsCommand}" />
+                    <Button x:Name="OldPendingToggleBtn" Grid.Row="1" Grid.Column="3" Grid.ColumnSpan="1"
+                            Text="{Binding OldPendingToggleButtonText}"
+                            Style="{StaticResource DashboardActionButton}"
+                            Command="{Binding ToggleOldPendingCommand}">
+                        <Button.Triggers>
+                            <DataTrigger TargetType="Button" Binding="{Binding ShowOldPending}" Value="True">
+                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
+                            </DataTrigger>
+                        </Button.Triggers>
+                    </Button>
                 </Grid>
-            </VerticalStackLayout>
-
-            <!-- Period filter -->
-            <views:PeriodFilterView BindingContext="{Binding Period}" />
+            </Grid>
 
             <!-- Smooth Top Loading Bar -->
             <views:LoadingBarView IsLoading="{Binding IsBusy}"
                                   LoadingText="Loading PO / GRN collection..." />
+
+            <Label Text="{Binding ErrorMessage}"
+                   TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
+                   IsVisible="{Binding ErrorMessage, Converter={StaticResource StringIsNotNullOrEmptyConverter}}" />
+        </VerticalStackLayout>
+
+        <ScrollView x:Name="PageScrollView" Grid.Row="1">
+            <VerticalStackLayout Padding="{OnPlatform Default='16,6,16,16', WinUI='20,6,20,16'}" Spacing="{OnPlatform Default='14', WinUI='12'}" MaximumWidthRequest="1480" HorizontalOptions="Fill">
+
+                <!-- Period filter -->
+                <views:PeriodFilterView BindingContext="{Binding Period}" />
 
             <!-- Skeleton Loading -->
             <VerticalStackLayout x:Name="SkeletonSection"
@@ -108,63 +116,67 @@
             </Border>
 
             <!-- First Priority KPIs: Selected Parties PO & GRN Collection -->
-            <Grid x:Name="SummaryCardsGrid"
-                  IsVisible="{Binding ShowSummaryContent}"
-                  ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="12">
+            <VerticalStackLayout x:Name="SummarySection"
+                                 IsVisible="{Binding ShowSummaryContent}"
+                                 Spacing="12">
+                <Grid x:Name="SummaryCardsGrid"
+                      ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="12">
 
-                <!-- Pending PO / GRN Collection Hero Card -->
-                <Border Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="2" Padding="14" StrokeShape="RoundRectangle 10"
-                        BackgroundColor="{AppThemeBinding Light={StaticResource PendingContainer}, Dark={StaticResource PendingContainerDark}}"
-                        Stroke="{AppThemeBinding Light={StaticResource PendingText}, Dark={StaticResource PendingTextDark}}">
-                    <Border.GestureRecognizers>
-                        <TapGestureRecognizer Command="{Binding FilterDocumentsCommand}" CommandParameter="PendingDelivered" />
-                    </Border.GestureRecognizers>
-                    <VerticalStackLayout Spacing="4">
-                        <Grid ColumnDefinitions="*,Auto">
-                            <Label Grid.Column="0" Text="PO &amp; GRN Pending (Delivered)" Style="{StaticResource CardTitle}"
-                                   TextColor="{AppThemeBinding Light={StaticResource PendingText}, Dark={StaticResource PendingTextDark}}" />
-                            <Label Grid.Column="1" Text="Collect ›" Style="{StaticResource CaptionText}" />
-                        </Grid>
-                        <Label Text="{Binding PendingDeliveredDisplay}" Style="{StaticResource MetricValue}" FontSize="22"
-                               TextColor="{AppThemeBinding Light={StaticResource PendingText}, Dark={StaticResource PendingTextDark}}"
-                               LineBreakMode="TailTruncation" MaxLines="1" />
-                        <Label Text="{Binding PendingDeliveredCountDisplay}" Style="{StaticResource CaptionText}" LineBreakMode="WordWrap" />
-                    </VerticalStackLayout>
-                </Border>
+                    <!-- Pending PO / GRN Collection Hero Card -->
+                    <Border Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="2" Padding="14" StrokeShape="RoundRectangle 10"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource PendingContainer}, Dark={StaticResource PendingContainerDark}}"
+                            Stroke="{AppThemeBinding Light={StaticResource PendingText}, Dark={StaticResource PendingTextDark}}">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding FilterDocumentsCommand}" CommandParameter="PendingDelivered" />
+                        </Border.GestureRecognizers>
+                        <VerticalStackLayout Spacing="4">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <Label Grid.Column="0" Text="PO &amp; GRN Pending (Delivered)" Style="{StaticResource CardTitle}"
+                                       TextColor="{AppThemeBinding Light={StaticResource PendingText}, Dark={StaticResource PendingTextDark}}" />
+                                <Label Grid.Column="1" Text="Collect ›" Style="{StaticResource CaptionText}" />
+                            </Grid>
+                            <Label Text="{Binding PendingDeliveredDisplay}" Style="{StaticResource MetricValue}" FontSize="22"
+                                   TextColor="{AppThemeBinding Light={StaticResource PendingText}, Dark={StaticResource PendingTextDark}}"
+                                   LineBreakMode="TailTruncation" MaxLines="1" />
+                            <Label Text="{Binding PendingDeliveredCountDisplay}" Style="{StaticResource CaptionText}" LineBreakMode="WordWrap" />
+                        </VerticalStackLayout>
+                    </Border>
 
-                <!-- Awaiting Delivery -->
-                <Border Grid.Row="1" Grid.Column="0" Padding="14" StrokeShape="RoundRectangle 10" VerticalOptions="Fill"
-                        BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
-                    <Border.GestureRecognizers>
-                        <TapGestureRecognizer Command="{Binding FilterDocumentsCommand}" CommandParameter="AwaitingDelivery" />
-                    </Border.GestureRecognizers>
-                    <VerticalStackLayout Spacing="4">
-                        <Label Text="Awaiting Delivery" Style="{StaticResource CardTitle}" LineBreakMode="TailTruncation" MaxLines="1" />
-                        <Label Text="{Binding AwaitingDeliveryDisplay}" Style="{StaticResource MetricValue}" FontSize="16"
-                               LineBreakMode="TailTruncation" MaxLines="1" />
-                        <Label Text="{Binding AwaitingDeliveryCountDisplay}" Style="{StaticResource CaptionText}" LineBreakMode="TailTruncation" MaxLines="1" />
-                    </VerticalStackLayout>
-                </Border>
+                    <!-- Awaiting Delivery -->
+                    <Border Grid.Row="1" Grid.Column="0" Padding="14" StrokeShape="RoundRectangle 10" VerticalOptions="Fill"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding FilterDocumentsCommand}" CommandParameter="AwaitingDelivery" />
+                        </Border.GestureRecognizers>
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="Awaiting Delivery" Style="{StaticResource CardTitle}" LineBreakMode="TailTruncation" MaxLines="1" />
+                            <Label Text="{Binding AwaitingDeliveryDisplay}" Style="{StaticResource MetricValue}" FontSize="16"
+                                   LineBreakMode="TailTruncation" MaxLines="1" />
+                            <Label Text="{Binding AwaitingDeliveryCountDisplay}" Style="{StaticResource CaptionText}" LineBreakMode="TailTruncation" MaxLines="1" />
+                        </VerticalStackLayout>
+                    </Border>
 
-                <!-- Collected -->
-                <Border Grid.Row="1" Grid.Column="1" Padding="14" StrokeShape="RoundRectangle 10" VerticalOptions="Fill"
-                        BackgroundColor="{AppThemeBinding Light={StaticResource PaidContainer}, Dark={StaticResource PaidContainerDark}}"
-                        Stroke="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}">
-                    <Border.GestureRecognizers>
-                        <TapGestureRecognizer Command="{Binding FilterDocumentsCommand}" CommandParameter="Received" />
-                    </Border.GestureRecognizers>
-                    <VerticalStackLayout Spacing="4">
-                        <Label Text="PO / GRN Collected" Style="{StaticResource CardTitle}" LineBreakMode="TailTruncation" MaxLines="1"
-                               TextColor="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}" />
-                        <Label Text="{Binding CollectedDisplay}" Style="{StaticResource MetricValue}" FontSize="16"
-                               TextColor="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}"
-                               LineBreakMode="TailTruncation" MaxLines="1" />
-                        <Label Text="{Binding CollectedCountDisplay}" Style="{StaticResource CaptionText}" LineBreakMode="TailTruncation" MaxLines="1" />
-                    </VerticalStackLayout>
-                </Border>
+                    <!-- Collected -->
+                    <Border Grid.Row="1" Grid.Column="1" Padding="14" StrokeShape="RoundRectangle 10" VerticalOptions="Fill"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource PaidContainer}, Dark={StaticResource PaidContainerDark}}"
+                            Stroke="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding FilterDocumentsCommand}" CommandParameter="Received" />
+                        </Border.GestureRecognizers>
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="PO / GRN Collected" Style="{StaticResource CardTitle}" LineBreakMode="TailTruncation" MaxLines="1"
+                                   TextColor="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}" />
+                            <Label Text="{Binding CollectedDisplay}" Style="{StaticResource MetricValue}" FontSize="16"
+                                   TextColor="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}"
+                                   LineBreakMode="TailTruncation" MaxLines="1" />
+                            <Label Text="{Binding CollectedCountDisplay}" Style="{StaticResource CaptionText}" LineBreakMode="TailTruncation" MaxLines="1" />
+                        </VerticalStackLayout>
+                    </Border>
+                </Grid>
 
-                <!-- Old Pending (> 1 Month) Overdue Alert Card -->
-                <Border Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Padding="14" StrokeShape="RoundRectangle 10"
+                <!-- Old Pending (> 1 Month) Overdue Alert Card (visible when toggled ON) -->
+                <Border x:Name="OldPendingAlertCard" Padding="14" StrokeShape="RoundRectangle 10"
+                        IsVisible="{Binding ShowOldPending}"
                         BackgroundColor="{AppThemeBinding Light={StaticResource DangerContainer}, Dark={StaticResource DangerContainerDark}}"
                         Stroke="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}">
                     <Border.GestureRecognizers>
@@ -182,18 +194,14 @@
                         <Label Grid.Column="1" Text="View ›" Style="{StaticResource CaptionText}" VerticalOptions="Center" />
                     </Grid>
                 </Border>
-            </Grid>
+            </VerticalStackLayout>
 
-            <Label Text="{Binding ErrorMessage}"
-                   TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
-                   IsVisible="{Binding ErrorMessage, Converter={StaticResource StringIsNotNullOrEmptyConverter}}" />
-
-            <!-- Pending Queues: Stacked on Phone, Side-by-Side on Desktop -->
+            <!-- Pending Queues: Collapsed to single queue when Old PO/GRN is hidden; Side-by-Side on Desktop when shown -->
             <Grid x:Name="PendingSplitGrid"
                   ColumnDefinitions="*"
                   RowDefinitions="Auto,Auto"
                   ColumnSpacing="14"
-                  RowSpacing="14">
+                  RowSpacing="0">
                 <views:DocumentTrackingView x:Name="DocumentsSection"
                                             Grid.Row="0" Grid.Column="0"
                                             VerticalOptions="Start"
@@ -201,11 +209,13 @@
 
                 <views:DocumentTrackingView x:Name="OldPendingSection"
                                             Grid.Row="1" Grid.Column="0"
+                                            IsVisible="{Binding ShowOldPending}"
                                             VerticalOptions="Start"
                                             BindingContext="{Binding OldDocuments}" />
             </Grid>
 
-        </VerticalStackLayout>
-    </ScrollView>
+            </VerticalStackLayout>
+        </ScrollView>
+    </Grid>
 
 </ContentPage>

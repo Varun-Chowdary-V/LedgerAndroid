@@ -6,40 +6,44 @@
     xmlns:views="clr-namespace:LedgerAndroid.Src.Views"
     xmlns:local="clr-namespace:LedgerAndroid"
     Title="Sri Indira Marketing Ledger"
-    FlyoutWidth="252"
+    FlyoutWidth="{OnPlatform Default='252', WinUI='228'}"
     FlyoutBehavior="Disabled">
 
     <!-- Hamburger / Sidebar menu header: who is signed in (tap to open profile) -->
     <Shell.FlyoutHeader>
         <Grid BackgroundColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource CardSurfaceDark}}"
-              Padding="{OnPlatform Default='20,40,20,20', WinUI='18,18,18,16'}"
+              Padding="{OnPlatform Default='20,40,20,20', WinUI='14,14,14,12'}"
               ColumnDefinitions="Auto,*,Auto"
-              ColumnSpacing="14">
+              ColumnSpacing="{OnPlatform Default='14', WinUI='10'}">
             <Grid.GestureRecognizers>
                 <TapGestureRecognizer Tapped="OnFlyoutProfileTapped" />
             </Grid.GestureRecognizers>
             <Image Grid.Column="0"
                    Source="app_logo.png"
-                   HeightRequest="46"
-                   WidthRequest="46"
+                   HeightRequest="{OnPlatform Default='46', WinUI='34'}"
+                   WidthRequest="{OnPlatform Default='46', WinUI='34'}"
                    VerticalOptions="Center" />
             <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
                 <Label Text="Sri Indira Marketing"
                        TextColor="{StaticResource TextOnPrimary}"
-                       FontSize="18"
-                       FontAttributes="Bold" />
+                       FontSize="{OnPlatform Default='18', WinUI='14'}"
+                       FontAttributes="Bold"
+                       LineBreakMode="TailTruncation"
+                       MaxLines="1" />
                 <Label Text="{Binding UserDisplay, StringFormat='Signed in as {0}'}"
                        TextColor="{StaticResource TextOnPrimary}"
-                       FontSize="13" />
+                       FontSize="{OnPlatform Default='13', WinUI='12'}"
+                       LineBreakMode="TailTruncation"
+                       MaxLines="1" />
                 <Label Text="{Binding RoleDisplay}"
                        TextColor="{StaticResource TextOnPrimary}"
-                       FontSize="12"
+                       FontSize="{OnPlatform Default='12', WinUI='11'}"
                        Opacity="0.85" />
             </VerticalStackLayout>
             <Label Grid.Column="2"
                    Text="›"
                    TextColor="{StaticResource TextOnPrimary}"
-                   FontSize="22"
+                   FontSize="{OnPlatform Default='22', WinUI='18'}"
                    VerticalOptions="Center" />
         </Grid>
     </Shell.FlyoutHeader>

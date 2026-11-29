@@ -33,5 +33,10 @@ public interface ICloudHubService
     Task<CloudArchiveResult> GetRetentionArchiveAsync(CancellationToken ct = default);
     Task<OperationResult> SaveRetentionArchiveAsync(byte[] gzipBytes, CancellationToken ct = default);
 
+    Task<CloudBillImagesIndexResult> GetBillImagesIndexAsync(CancellationToken ct = default);
+    Task<CloudBillImageUploadResult> UploadBillImageAsync(BillImageAttachment metadata, byte[] compressedBytes, CancellationToken ct = default);
+    Task<CloudBillImageFetchResult> GetBillImageAsync(string imageId, string? driveFileId = null, CancellationToken ct = default);
+    Task<OperationResult> DeleteBillImageAsync(string imageId, string? driveFileId = null, CancellationToken ct = default);
+
     Task<OperationResult> SendVerificationCodeAsync(string toEmail, string recipientName, string code, CancellationToken ct = default);
 }

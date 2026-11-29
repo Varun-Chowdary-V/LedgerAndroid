@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="LedgerAndroid.Src.Views.ExportReportModalPage"
+             Shell.FlyoutBehavior="Disabled"
+             Title="Export Excel Report">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="18" Spacing="14" MaximumWidthRequest="680" HorizontalOptions="Fill">
+
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
+                    <Label Text="Export to Excel (.xlsx)" Style="{StaticResource PageTitle}" />
+                    <Label Text="Choose the From and To dates and report contents to export"
+                           Style="{StaticResource CaptionText}" LineBreakMode="WordWrap" />
+                </VerticalStackLayout>
+                <Button Grid.Column="1"
+                        Text="Close"
+                        Style="{StaticResource CompactButtonStyle}"
+                        Clicked="OnCancelClicked"
+                        VerticalOptions="Center" />
+            </Grid>
+
+            <Border x:Name="ErrorBanner"
+                    IsVisible="False"
+                    Padding="12"
+                    StrokeShape="RoundRectangle 8"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource DangerContainer}, Dark={StaticResource DangerContainerDark}}"
+                    Stroke="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}">
+                <Label x:Name="ErrorLabel"
+                       TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
+                       FontSize="13"
+                       FontFamily="OpenSansSemibold" />
+            </Border>
+
+            <!-- Date Range Selection ("From time to To time") -->
+            <Border Padding="14" StrokeShape="RoundRectangle 12">
+                <VerticalStackLayout Spacing="12">
+                    <Label Text="Date Range (From Date – To Date)" Style="{StaticResource CardTitle}" />
+
+                    <Label x:Name="AvailableRangeLabel"
+                           Style="{StaticResource CaptionText}"
+                           FontSize="12"
+                           LineBreakMode="WordWrap" />
+
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                        <VerticalStackLayout Grid.Column="0" Spacing="4">
+                            <Label Text="From Date" FontSize="12" FontFamily="OpenSansSemibold"
+                                   TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray100}}" />
+                            <DatePicker x:Name="FromDatePicker"
+                                        Format="dd MMM yyyy"
+                                        FontSize="13"
+                                        BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                        </VerticalStackLayout>
+                        <VerticalStackLayout Grid.Column="1" Spacing="4">
+                            <Label Text="To Date" FontSize="12" FontFamily="OpenSansSemibold"
+                                   TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray100}}" />
+                            <DatePicker x:Name="ToDatePicker"
+                                        Format="dd MMM yyyy"
+                                        FontSize="13"
+                                        BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                        </VerticalStackLayout>
+                    </Grid>
+
+                    <!-- Quick date range presets (horizontal chip strip) -->
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="Quick Ranges" Style="{StaticResource CaptionText}" FontSize="11" />
+                        <ScrollView Orientation="Horizontal"
+                                    HorizontalScrollBarVisibility="Never"
+                                    VerticalOptions="Start">
+                            <ScrollView.Resources>
+                                <Style TargetType="Button" BasedOn="{StaticResource ChipButtonStyle}" />
+                            </ScrollView.Resources>
+                            <HorizontalStackLayout Spacing="6" Padding="0,2">
+                                <Button Text="All Data" Clicked="OnAllDataPresetClicked" />
+                                <Button Text="This Month" Clicked="OnThisMonthPresetClicked" />
+                                <Button Text="Last Month" Clicked="OnLastMonthPresetClicked" />
+                                <Button Text="Last 3 Months" Clicked="OnLast3MonthsPresetClicked" />
+                                <Button Text="Current Financial Year" Clicked="OnFinancialYearPresetClicked" />
+                            </HorizontalStackLayout>
+                        </ScrollView>
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Export Content Selection -->
+            <Border Padding="14" StrokeShape="RoundRectangle 12">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="What to Include in Excel" Style="{StaticResource CardTitle}" />
+
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                        <Button x:Name="FullLedgerButton"
+                                Grid.Column="0"
+                                Text="All Data (Full Ledger)"
+                                Style="{StaticResource CompactButtonStyle}"
+                                Clicked="OnSelectFullLedgerClicked"
+                                BackgroundColor="{StaticResource Primary}"
+                                TextColor="{StaticResource TextOnPrimary}" />
+                        <Button x:Name="PendingOnlyButton"
+                                Grid.Column="1"
+                                Text="Pending PO / GRN Only"
+                                Style="{StaticResource CompactButtonStyle}"
+                                Clicked="OnSelectPendingOnlyClicked" />
+                    </Grid>
+
+                    <Label x:Name="ModeDescriptionLabel"
+                           Text="Includes Summary, all Sales (collected, paid, pending &amp; no-GRN), Returns, Amendments, Pending PO/GRN, and Salesperson Summary sheets for the chosen dates."
+                           Style="{StaticResource CaptionText}"
+                           FontSize="12"
+                           LineBreakMode="WordWrap" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Optional Salesperson Scope Toggle -->
+            <Border x:Name="SalespersonScopeCard"
+                    IsVisible="False"
+                    Padding="12"
+                    StrokeShape="RoundRectangle 10"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}"
+                    Stroke="{AppThemeBinding Light={StaticResource CardBorder}, Dark={StaticResource CardBorderDark}}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
+                        <Label x:Name="SalespersonScopeTitle" FontSize="13" FontFamily="OpenSansSemibold" LineBreakMode="WordWrap" />
+                        <Label Text="Turn ON to export all salespeople instead of only the active filter"
+                               Style="{StaticResource CaptionText}" FontSize="11" LineBreakMode="WordWrap" />
+                    </VerticalStackLayout>
+                    <Switch x:Name="AllSalespeopleSwitch" Grid.Column="1" VerticalOptions="Center" />
+                </Grid>
+            </Border>
+
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="10" Margin="0,4,0,0">
+                <Button Grid.Column="0"
+                        Text="Export (.xlsx)"
+                        Clicked="OnExportClicked"
+                        MinimumWidthRequest="0"
+                        MinimumHeightRequest="44"
+                        VerticalOptions="Fill" />
+                <Button Grid.Column="1"
+                        Text="Cancel"
+                        Clicked="OnCancelClicked"
+                        MinimumWidthRequest="0"
+                        MinimumHeightRequest="44"
+                        VerticalOptions="Fill"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
+                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
+            </Grid>
+
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

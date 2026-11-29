@@ -96,6 +96,7 @@ public sealed class PartyRulesViewModel : BaseViewModel
     public ICommand SetGroupNotNeededCommand { get; }
     public ICommand RemoveOverrideCommand { get; }
     public ICommand ClearSearchCommand { get; }
+    public ICommand DismissStatusCommand { get; }
     public ICommand GoBackCommand { get; }
 
     public PartyRulesViewModel(
@@ -113,6 +114,11 @@ public sealed class PartyRulesViewModel : BaseViewModel
         SetGroupNotNeededCommand = new Command<PartyGroupRuleRow>(async row => await SetGroupModeAsync(row, DocumentRequirementMode.NotRequired));
         RemoveOverrideCommand = new Command<OverrideRuleRow>(async ov => await RemoveOverrideAsync(ov));
         ClearSearchCommand = new Command(() => SearchQuery = string.Empty);
+        DismissStatusCommand = new Command(() =>
+        {
+            SuccessMessage = null;
+            StatusErrorMessage = null;
+        });
         GoBackCommand = new Command(async () => await Shell.Current.GoToAsync(".."));
     }
 
@@ -212,15 +218,30 @@ public sealed class PartyRulesViewModel : BaseViewModel
                     g.GroupKey.Contains(t, StringComparison.OrdinalIgnoreCase) ||
                     g.MetaLine.Contains(t, StringComparison.OrdinalIgnoreCase)));
         }
-        else
-        {
-            // Keep screen responsive by showing explicit chain rules + top 40 active chains until searched.
-            filtered = filtered.Take(50);
-        }
+
+        // Always keep PO + GRN first, then GRN Only, then Not Needed / others.
+        var ranked = filtered
+            .OrderBy(g => g.ActiveMode.GetSortRank())
+            .ThenByDescending(g => g.IsExplicitRule)
+            .ThenByDescending(g => g.TotalBillsCount)
+            .ThenBy(g => g.DisplayName, StringComparer.OrdinalIgnoreCase);
 
         Groups.Clear();
-        foreach (var item in filtered)
+        if (!string.IsNullOrEmpty(q))
+        {
+            foreach (var item in ranked)
+                Groups.Add(item);
+            return;
+        }
+
+        int added = 0;
+        foreach (var item in ranked)
+        {
+            if (added >= 60 && !item.IsExplicitRule && item.ActiveMode == DocumentRequirementMode.NotRequired)
+                continue;
             Groups.Add(item);
+            added++;
+        }
     }
 
     private async Task SetDefaultOtherAsync(string? key)
