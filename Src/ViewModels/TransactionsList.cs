@@ -58,7 +58,7 @@ public sealed class TransactionsList : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public ObservableCollection<TransactionRow> Items { get; } = new();
+    public ObservableRangeCollection<TransactionRow> Items { get; } = new();
 
     public ICommand SelectSalesCommand { get; }
     public ICommand SelectPaidCommand { get; }
@@ -227,6 +227,32 @@ public sealed class TransactionsList : INotifyPropertyChanged
         await LoadPageAsync();
     }
 
+    public void ApplyPreloadedFirstPage(PagedResult<SaleOrReturnItem> page, Totals combinedTotals)
+    {
+        _version++;
+        _page = 1;
+        IsLoading = false;
+        Error = null;
+        bool showSalesperson = string.IsNullOrWhiteSpace(_salespersonId());
+        var rows = new List<TransactionRow>(page.Items.Count);
+        foreach (var item in page.Items)
+        {
+            rows.Add(item.SaleItem != null
+                ? ToRow(item.SaleItem, showSalesperson)
+                : ToRow(item.ReturnItem!, showSalesperson));
+        }
+        Items.ReplaceRange(rows);
+
+        _totalCount = page.TotalCount;
+        HasMore = page.HasNextPage;
+        OnPropertyChanged(nameof(LoadMoreText));
+        OnPropertyChanged(nameof(ShowSearchHint));
+        Summary = page.TotalCount == 0
+            ? "No data"
+            : $"{page.TotalCount:N0} record{(page.TotalCount == 1 ? "" : "s")} (Sales + Returns) · Net {CurrencyFormatter.Format(combinedTotals.NetSalesSum)}";
+        OnPropertyChanged(nameof(IsEmpty));
+    }
+
     private async Task LoadMoreAsync()
     {
         if (_isLoading || !HasMore) return;
@@ -361,8 +387,7 @@ public sealed class TransactionsList : INotifyPropertyChanged
 
             if (version != _version) return;   // a newer reload started; drop these results
 
-            foreach (var row in rows)
-                Items.Add(row);
+            Items.AddRange(rows);
 
             _totalCount = total;
             HasMore = hasNext;

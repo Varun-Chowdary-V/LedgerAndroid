@@ -13,7 +13,8 @@ public static class StringExtensions
 
     public static DeliveryStatus ToDeliveryStatus(this string rawValue)
     {
-        var normalized = rawValue.Normalize();
+        // Call static Normalize directly; rawValue.Normalize() resolves to System.String.Normalize() (Unicode NFC) instead of trimming/uppercasing.
+        var normalized = Normalize(rawValue);
 
         // Delivered variants
         if (normalized == "YES" ||
@@ -37,7 +38,8 @@ public static class StringExtensions
 
     public static GrnRequired ToGrnRequired(this string rawValue)
     {
-        var normalized = rawValue.Normalize();
+        // Call static Normalize directly; rawValue.Normalize() resolves to System.String.Normalize() (Unicode NFC) instead of trimming/uppercasing.
+        var normalized = Normalize(rawValue);
 
         // Yes variants
         if (normalized == "YES" ||

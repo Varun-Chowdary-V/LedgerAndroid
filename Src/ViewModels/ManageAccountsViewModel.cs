@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Windows.Input;
 using LedgerAndroid.Src.Models;
 using LedgerAndroid.Src.Services;
+using LedgerAndroid.Src.Utility;
 
 namespace LedgerAndroid.Src.ViewModels;
 
@@ -66,11 +67,15 @@ public sealed class ManageAccountsViewModel : BaseViewModel
     private string _newPassword = string.Empty;
     private string _newRecoveryPin = string.Empty;
 
+    private bool _hasLoaded;
+    private long _loadedSalesVersion = -1;
+    private long _loadedAuthVersion = -1;
+    private string _loadedAdminKey = string.Empty;
     private string? _successMessage;
     private string? _statusErrorMessage;
 
-    public ObservableCollection<UserAccountRow> Users { get; } = new();
-    public ObservableCollection<Salesperson> Salespeople { get; } = new();
+    public ObservableRangeCollection<UserAccountRow> Users { get; } = new();
+    public ObservableRangeCollection<Salesperson> Salespeople { get; } = new();
 
     public IReadOnlyList<Role> Roles { get; } = new[]
     {
@@ -296,10 +301,8 @@ public sealed class ManageAccountsViewModel : BaseViewModel
         ClearSearchCommand = new Command(() => SearchQuery = string.Empty);
     }
 
-    public async Task LoadAsync()
+    public async Task LoadAsync(bool forceReload = false)
     {
-        IsBusy = true;
-        await Task.Yield();
         try
         {
             var sessionUser = await _sessionService.RestoreSessionAsync();
@@ -309,6 +312,7 @@ public sealed class ManageAccountsViewModel : BaseViewModel
 
             if (!IsAuthorizedAdmin)
             {
+                _hasLoaded = false;
                 _allUsers.Clear();
                 Users.Clear();
                 Salespeople.Clear();
@@ -317,51 +321,79 @@ public sealed class ManageAccountsViewModel : BaseViewModel
                 return;
             }
 
-            // Ensure workbook-discovered salespeople (e.g. SMN00008, SMN00009) are also registered.
-            var workbookCards = await _salesService.GetSalespersonSummariesAsync(new SalesFilter());
-            foreach (var card in workbookCards)
+            var adminKey = liveUser!.Username.Trim();
+            var salesVersion = _salesService.DataVersion;
+            var authVersion = _authService.DataVersion;
+            if (!forceReload &&
+                _hasLoaded &&
+                _loadedSalesVersion == salesVersion &&
+                _loadedAuthVersion == authVersion &&
+                string.Equals(_loadedAdminKey, adminKey, StringComparison.OrdinalIgnoreCase))
             {
-                if (!string.IsNullOrWhiteSpace(card.Id) && _aliasService.GetSalespersonById(card.Id) == null)
-                {
-                    _aliasService.AddSalesperson(new Salesperson
-                    {
-                        Id = card.Id.Trim().ToUpperInvariant(),
-                        DisplayName = card.DisplayName
-                    });
-                }
+                return;
             }
 
+            IsBusy = true;
+
+            // Ensure valid workbook-discovered salespeople (SMN...) are registered; ignore any invalid/dummy numeric IDs.
+            var workbookCards = await _salesService.GetSalespersonSummariesAsync(new SalesFilter());
+            await Task.Run(() =>
+            {
+                foreach (var card in workbookCards)
+                {
+                    var validId = Utility.IdGenerator.NormalizeSalespersonId(card.Id);
+                    if (!string.IsNullOrEmpty(validId) && _aliasService.GetSalespersonById(validId) == null)
+                    {
+                        _aliasService.AddSalesperson(new Salesperson
+                        {
+                            Id = validId,
+                            DisplayName = card.DisplayName
+                        });
+                    }
+                }
+            });
+
             var allSalespeople = _aliasService.GetAllSalespeople();
-            Salespeople.Clear();
-            foreach (var sp in allSalespeople)
-                Salespeople.Add(sp);
+            Salespeople.ReplaceRange(allSalespeople);
 
             await _authService.EnsureSalespersonAccountsAsync(allSalespeople);
 
             var allUsers = await _authService.GetAllUsersAsync();
-            _allUsers.Clear();
-            foreach (var u in allUsers)
+            var actingAdmin = _actingAdminUsername;
+            var builtRows = await Task.Run(() =>
             {
-                var contact = string.Join(" · ", new[] { u.Email, u.Phone }.Where(s => !string.IsNullOrWhiteSpace(s)));
-                var isSelf = !string.IsNullOrWhiteSpace(_actingAdminUsername) &&
-                             u.Username.Equals(_actingAdminUsername, StringComparison.OrdinalIgnoreCase);
-                _allUsers.Add(new UserAccountRow(
-                    u.Username,
-                    u.DisplayName,
-                    u.FullName,
-                    u.Role,
-                    u.RoleDisplay,
-                    u.LinkedSalespersonId,
-                    string.IsNullOrWhiteSpace(u.LinkedSalespersonId) ? "All Access" : u.LinkedSalespersonId,
-                    u.Email,
-                    u.Phone,
-                    u.SecurityQuestion,
-                    string.IsNullOrWhiteSpace(contact) ? "No contact info" : contact,
-                    u.IsActive,
-                    CanToggleActive: !isSelf));
-            }
+                var rows = new List<UserAccountRow>(allUsers.Count);
+                foreach (var u in allUsers)
+                {
+                    var contact = string.Join(" · ", new[] { u.Email, u.Phone }.Where(s => !string.IsNullOrWhiteSpace(s)));
+                    var isSelf = !string.IsNullOrWhiteSpace(actingAdmin) &&
+                                 u.Username.Equals(actingAdmin, StringComparison.OrdinalIgnoreCase);
+                    rows.Add(new UserAccountRow(
+                        u.Username,
+                        u.DisplayName,
+                        u.FullName,
+                        u.Role,
+                        u.RoleDisplay,
+                        u.LinkedSalespersonId,
+                        string.IsNullOrWhiteSpace(u.LinkedSalespersonId) ? "All Access" : u.LinkedSalespersonId,
+                        u.Email,
+                        u.Phone,
+                        u.SecurityQuestion,
+                        string.IsNullOrWhiteSpace(contact) ? "No contact info" : contact,
+                        u.IsActive,
+                        CanToggleActive: !isSelf));
+                }
+                return rows;
+            });
+
+            _allUsers.Clear();
+            _allUsers.AddRange(builtRows);
 
             ApplyUserFilter();
+            _loadedSalesVersion = _salesService.DataVersion;
+            _loadedAuthVersion = _authService.DataVersion;
+            _loadedAdminKey = adminKey;
+            _hasLoaded = true;
         }
         finally
         {
@@ -396,9 +428,7 @@ public sealed class ManageAccountsViewModel : BaseViewModel
                     u.Phone.Contains(term, StringComparison.OrdinalIgnoreCase))).ToList();
         }
 
-        Users.Clear();
-        foreach (var item in matches)
-            Users.Add(item);
+        Users.ReplaceRange(matches);
 
         AccountsSummary = string.IsNullOrEmpty(query)
             ? $"Your account · {_allUsers.Count} total registered users"

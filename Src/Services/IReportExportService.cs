@@ -38,6 +38,14 @@ public interface IReportExportService
         IReadOnlyList<SalespersonSummaryCard> salespersonCards,
         CancellationToken ct = default);
 
+    Task<ReportExportResult> ExportSalesLedgerReportAsync(
+        DateTime? fromDate,
+        DateTime? toDate,
+        string? salespersonLabel,
+        LedgerExportSnapshot snapshot,
+        IReadOnlyList<SalespersonSummaryCard>? salespersonCards = null,
+        CancellationToken ct = default);
+
     Task<ReportExportResult> ExportWorkbookArchiveAsync(byte[] xlsxBytes, string fileNamePrefix, CancellationToken ct = default);
 
     Task<OperationResult> OpenOrShareFileAsync(string filePath);

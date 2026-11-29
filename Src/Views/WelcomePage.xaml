@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:viewmodels="clr-namespace:LedgerAndroid.Src.ViewModels"
+             x:Class="LedgerAndroid.Src.Views.WelcomePage"
+             x:DataType="viewmodels:WelcomeViewModel"
+             Shell.NavBarIsVisible="False"
+             Shell.FlyoutBehavior="Disabled"
+             Title="Welcome">
+
+    <Grid>
+        <ScrollView>
+            <VerticalStackLayout
+                x:Name="WelcomeContainer"
+                Padding="24"
+                Spacing="18"
+                MaximumWidthRequest="440"
+                HorizontalOptions="Fill"
+                VerticalOptions="Center">
+
+                <Image x:Name="LogoImage"
+                       Source="app_logo.png"
+                       HeightRequest="108"
+                       WidthRequest="108"
+                       HorizontalOptions="Center" />
+
+                <VerticalStackLayout Spacing="8" HorizontalOptions="Center">
+                    <Border Padding="12,4"
+                            StrokeThickness="0"
+                            StrokeShape="RoundRectangle 14"
+                            HorizontalOptions="Center"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
+                        <Label Text="{Binding RoleBadge}"
+                               FontFamily="OpenSansSemibold"
+                               FontSize="12"
+                               TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                    </Border>
+
+                    <Label Text="{Binding GreetingTitle}"
+                           Style="{StaticResource Headline}"
+                           FontSize="25"
+                           HorizontalTextAlignment="Center"
+                           TextColor="{AppThemeBinding Light={StaticResource MidnightBlue}, Dark={StaticResource White}}" />
+
+                    <Label Text="Sri Indira Marketing · Sales &amp; Collections Ledger"
+                           Style="{StaticResource CaptionText}"
+                           FontSize="14"
+                           HorizontalTextAlignment="Center" />
+
+                    <Label Text="{Binding StatusMessage}"
+                           Style="{StaticResource CaptionText}"
+                           FontSize="13"
+                           HorizontalTextAlignment="Center"
+                           IsVisible="{Binding IsLoadingData}"
+                           Margin="0,6,0,0" />
+                </VerticalStackLayout>
+
+                <!-- Fatal Error Fallback -->
+                <Border Padding="16"
+                        StrokeShape="RoundRectangle 12"
+                        IsVisible="{Binding HasFatalError}"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource DangerContainer}, Dark={StaticResource DangerContainerDark}}"
+                        Stroke="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="{Binding ErrorMessage}"
+                               TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
+                               FontSize="13"
+                               FontFamily="OpenSansSemibold"
+                               HorizontalTextAlignment="Center" />
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                            <Button Grid.Column="0"
+                                    Text="Retry"
+                                    Command="{Binding RetryCommand}" />
+                            <Button Grid.Column="1"
+                                    Text="Sign In"
+                                    Style="{StaticResource CompactButtonStyle}"
+                                    Command="{Binding BackToLoginCommand}" />
+                        </Grid>
+                    </VerticalStackLayout>
+                </Border>
+
+            </VerticalStackLayout>
+        </ScrollView>
+    </Grid>
+
+</ContentPage>

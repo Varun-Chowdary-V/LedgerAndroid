@@ -19,6 +19,15 @@ public class AdminDashboardViewModel : BaseViewModel
     private readonly IAuthService _authService;
     private readonly ISessionService _sessionService;
     private readonly IReportExportService _reportExport;
+    private readonly IDashboardPreloadService? _preloadService;
+
+    private long _loadedDataVersion = -1;
+    private string? _loadedSalespersonId;
+    private Src.Utility.FilterMode _loadedPeriodMode;
+    private DateTime? _loadedRangeFrom;
+    private DateTime? _loadedRangeTo;
+    private bool _loadedCustomApplied;
+    private bool _loadedShowOldPending;
 
     private Salesperson? _selectedSalesperson;
     private DateTime? _lastUpdated;
@@ -45,11 +54,26 @@ public class AdminDashboardViewModel : BaseViewModel
     private decimal _awaitingDeliveryAmount;
     private int _oldPendingCount;
     private decimal _oldPendingAmount;
+    private bool _showOldPending;
 
     public event Action? ScrollToPendingRequested;
     public event Action? ScrollToOldPendingRequested;
 
-    public ObservableCollection<Salesperson> Salespeople { get; } = new();
+    public bool ShowOldPending
+    {
+        get => _showOldPending;
+        private set
+        {
+            if (SetProperty(ref _showOldPending, value))
+                OnPropertyChanged(nameof(OldPendingToggleButtonText));
+        }
+    }
+
+    public string OldPendingToggleButtonText => ShowOldPending
+        ? "Hide Old PO / GRN"
+        : "Show Old PO / GRN";
+
+    public ObservableRangeCollection<Salesperson> Salespeople { get; } = new();
     public PeriodSelector Period { get; } = new();
     public DocumentTrackingList Documents { get; }
     public DocumentTrackingList OldDocuments { get; }
@@ -93,10 +117,10 @@ public class AdminDashboardViewModel : BaseViewModel
     public string PoReceivedCountDisplay => $"{_poReceivedCount:N0} POs received";
 
     public string PendingDeliveredDisplay => Period.IsCustomMode && _pendingDeliveredCount == 0 ? "₹0" : CurrencyFormatter.Format(_pendingDeliveredAmount);
-    public string PendingDeliveredCountDisplay => $"{_pendingDeliveredCount:N0} delivered bills pending";
+    public string PendingDeliveredCountDisplay => $"{_pendingDeliveredCount:N0} delivered pending (≤ 1 mo)";
 
     public string AwaitingDeliveryDisplay => Period.IsCustomMode && _awaitingDeliveryCount == 0 ? "₹0" : CurrencyFormatter.Format(_awaitingDeliveryAmount);
-    public string AwaitingDeliveryCountDisplay => $"{_awaitingDeliveryCount:N0} awaiting delivery";
+    public string AwaitingDeliveryCountDisplay => $"{_awaitingDeliveryCount:N0} awaiting delivery (≤ 1 mo)";
 
     public string OldPendingDisplay => Period.IsCustomMode && _oldPendingCount == 0 ? "₹0" : CurrencyFormatter.Format(_oldPendingAmount);
     public string OldPendingCountDisplay => $"{_oldPendingCount:N0} bills older than 1 month still pending";
@@ -168,11 +192,12 @@ public class AdminDashboardViewModel : BaseViewModel
     public ICommand OpenAnalyticsCommand { get; }
     public ICommand OpenPartyRulesCommand { get; }
     public ICommand OpenUploadExcelCommand { get; }
-    public ICommand ExportPendingReportCommand { get; }
+    public ICommand ExportExcelReportCommand { get; }
     public ICommand OpenExportedReportCommand { get; }
     public ICommand DismissExportMessageCommand { get; }
     public ICommand FilterPendingSectionCommand { get; }
     public ICommand ScrollToOldPendingCommand { get; }
+    public ICommand ToggleOldPendingCommand { get; }
     public ICommand ClearSalespersonFilterCommand { get; }
 
     public AdminDashboardViewModel(
@@ -181,7 +206,8 @@ public class AdminDashboardViewModel : BaseViewModel
         ICloudHubService cloudHub,
         IAuthService authService,
         ISessionService sessionService,
-        IReportExportService reportExport)
+        IReportExportService reportExport,
+        IDashboardPreloadService? preloadService = null)
     {
         _salesService = salesService;
         _aliasService = aliasService;
@@ -189,13 +215,14 @@ public class AdminDashboardViewModel : BaseViewModel
         _authService = authService;
         _sessionService = sessionService;
         _reportExport = reportExport;
+        _preloadService = preloadService;
         _activeWorkbookName = Preferences.Default.Get(Constants.UploadedWorkbookNamePrefKey, string.Empty);
 
         ManualRefreshCommand = new Command(async () => await RefreshDataAsync());
         OpenAnalyticsCommand = new Command(async () => await Shell.Current.GoToAsync(AnalyticsViewModel.Route));
         OpenPartyRulesCommand = new Command(async () => await Shell.Current.GoToAsync(PartyRulesViewModel.Route));
         OpenUploadExcelCommand = new Command(async () => await Shell.Current.GoToAsync(UploadExcelViewModel.Route));
-        ExportPendingReportCommand = new Command(async () => await ExportPendingReportAsync());
+        ExportExcelReportCommand = new Command(async () => await ExportExcelReportAsync());
         OpenExportedReportCommand = new Command(async () => await OpenExportedReportAsync());
         DismissExportMessageCommand = new Command(() =>
         {
@@ -203,7 +230,8 @@ public class AdminDashboardViewModel : BaseViewModel
             ExportedFilePath = null;
         });
         FilterPendingSectionCommand = new Command<string>(async key => await FilterPendingSectionAsync(key));
-        ScrollToOldPendingCommand = new Command(() => ScrollToOldPendingRequested?.Invoke());
+        ScrollToOldPendingCommand = new Command(async () => await OpenAndScrollToOldPendingAsync());
+        ToggleOldPendingCommand = new Command(async () => await ToggleOldPendingAsync());
         ClearSalespersonFilterCommand = new Command(() => SelectedSalesperson = null);
 
         Documents = new DocumentTrackingList(
@@ -212,7 +240,7 @@ public class AdminDashboardViewModel : BaseViewModel
             () => SelectedSalesperson?.Id,
             () => true,
             () => _actingAdminUsername,
-            onDataMutatedAsync: LoadDataAsync,
+            onDataMutatedAsync: () => LoadDataAsync(forceReload: true),
             isUnappliedCustomProvider: () => Period.IsCustomMode && !Period.HasCustomApplied,
             sectionTitle: "Other Party GRN / PO Pending",
             initialFilter: DocumentCollectionFilter.PendingDelivered);
@@ -223,7 +251,7 @@ public class AdminDashboardViewModel : BaseViewModel
             () => SelectedSalesperson?.Id,
             () => true,
             () => _actingAdminUsername,
-            onDataMutatedAsync: LoadDataAsync,
+            onDataMutatedAsync: () => LoadDataAsync(forceReload: true),
             isUnappliedCustomProvider: () => Period.IsCustomMode && !Period.HasCustomApplied,
             sectionTitle: "Old GRN / PO Pending (> 1 Month)",
             initialFilter: DocumentCollectionFilter.AllUncollected,
@@ -237,15 +265,29 @@ public class AdminDashboardViewModel : BaseViewModel
 
     private void LoadSalespeople()
     {
-        Salespeople.Clear();
-        foreach (var sp in _aliasService.GetAllSalespeople())
-            Salespeople.Add(sp);
+        Salespeople.ReplaceRange(_aliasService.GetAllSalespeople());
     }
 
-    public async Task LoadDataAsync()
+    public async Task LoadDataAsync(bool forceReload = false)
     {
         _activeWorkbookName = Preferences.Default.Get(Constants.UploadedWorkbookNamePrefKey, string.Empty);
         OnPropertyChanged(nameof(WorkbookSourceCaption));
+
+        var (from, to) = Period.Range;
+        var currentVersion = _salesService.DataVersion;
+        var currentSp = SelectedSalesperson?.Id;
+
+        if (!forceReload &&
+            _loadedDataVersion == currentVersion &&
+            string.Equals(_loadedSalespersonId, currentSp, StringComparison.OrdinalIgnoreCase) &&
+            _loadedPeriodMode == Period.Mode &&
+            _loadedRangeFrom == from &&
+            _loadedRangeTo == to &&
+            _loadedCustomApplied == Period.HasCustomApplied)
+        {
+            IsInitialLoading = false;
+            return;
+        }
 
         IsBusy = true;
         ErrorMessage = null;
@@ -255,7 +297,31 @@ public class AdminDashboardViewModel : BaseViewModel
             var session = await _sessionService.RestoreSessionAsync();
             _actingAdminUsername = session?.Username;
 
-            var availableMonths = await _salesService.GetAvailableMonthsAsync();
+            if (!forceReload &&
+                _preloadService != null &&
+                _preloadService.TryConsumeAdminDashboard(session?.Username, currentSp, Period, currentVersion, out var preloaded) &&
+                preloaded != null)
+            {
+                Period.SetAvailableMonths(preloaded.AvailableMonths);
+                ApplyOverviewMetrics(preloaded.Overview);
+                SyncSalespeopleFromSummaries(preloaded.SalespersonSummaries);
+
+                if (preloaded.LastSyncedUtc.HasValue)
+                    LastUpdated = preloaded.LastSyncedUtc.Value.ToLocalTime();
+
+                IsCustomNoData = false;
+                CustomEmptyTitle = "No PO / GRN bills";
+                CustomEmptySubtitle = "No required PO/GRN bills found in the selected custom range.";
+
+                RefreshSummaryDisplayProperties();
+                Documents.ApplyPreloadedData(preloaded.Overview.PendingParties, preloaded.PendingPage1);
+                OldDocuments.ApplyPreloadedData(preloaded.Overview.OldPendingParties, preloaded.OldPendingPage1);
+
+                RecordLoadedState(currentVersion, currentSp, from, to);
+                return;
+            }
+
+            var availableMonths = await Task.Run(() => _salesService.GetAvailableMonthsAsync());
             Period.SetAvailableMonths(availableMonths);
 
             if (Period.IsCustomMode && !Period.HasCustomApplied)
@@ -282,62 +348,30 @@ public class AdminDashboardViewModel : BaseViewModel
                 Documents.UpdatePendingPartyChips(Array.Empty<PartyPendingSummary>());
                 OldDocuments.UpdatePendingPartyChips(Array.Empty<PartyPendingSummary>());
                 await Documents.ReloadAsync();
-                await OldDocuments.ReloadAsync();
+                if (ShowOldPending)
+                    await OldDocuments.ReloadAsync();
+
+                RecordLoadedState(currentVersion, currentSp, from, to);
                 return;
             }
 
-            var (from, to) = Period.Range;
+            (from, to) = Period.Range;
             var filter = new SalesFilter
             {
                 DateFrom = from,
                 DateTo = to,
-                SalespersonId = SelectedSalesperson?.Id
+                SalespersonId = currentSp
             };
 
-            var docOverview = await _salesService.GetDocumentOverviewAsync(filter);
-            _requiredBillsCount = docOverview.RequiredBillsCount;
-            _requiredBillsAmount = docOverview.RequiredBillsAmount;
-            _bothCollectedCount = docOverview.BothCollectedCount;
-            _bothCollectedAmount = docOverview.BothCollectedAmount;
-            _grnReceivedCount = docOverview.GrnReceivedCount;
-            _grnReceivedAmount = docOverview.GrnReceivedAmount;
-            _poReceivedCount = docOverview.PoReceivedCount;
-            _poReceivedAmount = docOverview.PoReceivedAmount;
-            _pendingDeliveredCount = docOverview.PendingDeliveredCount;
-            _pendingDeliveredAmount = docOverview.PendingDeliveredAmount;
-            _awaitingDeliveryCount = docOverview.AwaitingDeliveryCount;
-            _awaitingDeliveryAmount = docOverview.AwaitingDeliveryAmount;
-            _oldPendingCount = docOverview.OldPendingCount;
-            _oldPendingAmount = docOverview.OldPendingAmount;
+            var overviewTask = Task.Run(() => _salesService.GetDocumentOverviewAsync(filter));
+            var summariesTask = Task.Run(() => _salesService.GetSalespersonSummariesAsync(new SalesFilter { DateFrom = from, DateTo = to }));
+            await Task.WhenAll(overviewTask, summariesTask);
 
-            // Keep Salesperson picker updated with any IDs discovered in synced Excel.
-            var summaries = await _salesService.GetSalespersonSummariesAsync(new SalesFilter { DateFrom = from, DateTo = to });
-            var existingIds = new HashSet<string>(Salespeople.Select(s => s.Id), StringComparer.OrdinalIgnoreCase);
-            foreach (var card in summaries)
-            {
-                if (string.IsNullOrWhiteSpace(card.Id))
-                    continue;
+            var docOverview = await overviewTask;
+            var summaries = await summariesTask;
 
-                var normalizedId = card.Id.Trim().ToUpperInvariant();
-                if (_aliasService.GetSalespersonById(normalizedId) == null)
-                {
-                    _aliasService.AddSalesperson(new Salesperson
-                    {
-                        Id = normalizedId,
-                        DisplayName = string.IsNullOrWhiteSpace(card.DisplayName) ? normalizedId : card.DisplayName
-                    });
-                }
-
-                if (!existingIds.Contains(normalizedId))
-                {
-                    Salespeople.Add(new Salesperson
-                    {
-                        Id = normalizedId,
-                        DisplayName = card.DisplayName
-                    });
-                    existingIds.Add(normalizedId);
-                }
-            }
+            ApplyOverviewMetrics(docOverview);
+            SyncSalespeopleFromSummaries(summaries);
 
             IsCustomNoData = Period.IsCustomMode && _requiredBillsCount == 0;
             CustomEmptyTitle = "No PO / GRN bills";
@@ -345,9 +379,12 @@ public class AdminDashboardViewModel : BaseViewModel
 
             RefreshSummaryDisplayProperties();
             Documents.UpdatePendingPartyChips(docOverview.PendingParties);
-            OldDocuments.UpdatePendingPartyChips(docOverview.PendingParties);
+            OldDocuments.UpdatePendingPartyChips(docOverview.OldPendingParties);
             await Documents.ReloadAsync();
-            await OldDocuments.ReloadAsync();
+            if (ShowOldPending)
+                await OldDocuments.ReloadAsync();
+
+            RecordLoadedState(_salesService.DataVersion, currentSp, from, to);
         }
         catch (Exception ex)
         {
@@ -361,6 +398,82 @@ public class AdminDashboardViewModel : BaseViewModel
         }
     }
 
+    private void ApplyOverviewMetrics(DocumentOverviewSummary docOverview)
+    {
+        _requiredBillsCount = docOverview.RequiredBillsCount;
+        _requiredBillsAmount = docOverview.RequiredBillsAmount;
+        _bothCollectedCount = docOverview.BothCollectedCount;
+        _bothCollectedAmount = docOverview.BothCollectedAmount;
+        _grnReceivedCount = docOverview.GrnReceivedCount;
+        _grnReceivedAmount = docOverview.GrnReceivedAmount;
+        _poReceivedCount = docOverview.PoReceivedCount;
+        _poReceivedAmount = docOverview.PoReceivedAmount;
+        _pendingDeliveredCount = docOverview.PendingDeliveredCount;
+        _pendingDeliveredAmount = docOverview.PendingDeliveredAmount;
+        _awaitingDeliveryCount = docOverview.AwaitingDeliveryCount;
+        _awaitingDeliveryAmount = docOverview.AwaitingDeliveryAmount;
+        _oldPendingCount = docOverview.OldPendingCount;
+        _oldPendingAmount = docOverview.OldPendingAmount;
+    }
+
+    private void SyncSalespeopleFromSummaries(IReadOnlyList<SalespersonSummaryCard> summaries)
+    {
+        var existingIds = new HashSet<string>(Salespeople.Select(s => s.Id), StringComparer.OrdinalIgnoreCase);
+        foreach (var card in summaries)
+        {
+            var normalizedId = Utility.IdGenerator.NormalizeSalespersonId(card.Id);
+            if (string.IsNullOrEmpty(normalizedId))
+                continue;
+
+            if (_aliasService.GetSalespersonById(normalizedId) == null)
+            {
+                _aliasService.AddSalesperson(new Salesperson
+                {
+                    Id = normalizedId,
+                    DisplayName = string.IsNullOrWhiteSpace(card.DisplayName) ? normalizedId : card.DisplayName
+                });
+            }
+
+            if (!existingIds.Contains(normalizedId))
+            {
+                Salespeople.Add(new Salesperson
+                {
+                    Id = normalizedId,
+                    DisplayName = card.DisplayName
+                });
+                existingIds.Add(normalizedId);
+            }
+        }
+    }
+
+    private void RecordLoadedState(long version, string? salespersonId, DateTime? from, DateTime? to)
+    {
+        _loadedDataVersion = version;
+        _loadedSalespersonId = salespersonId;
+        _loadedPeriodMode = Period.Mode;
+        _loadedRangeFrom = from;
+        _loadedRangeTo = to;
+        _loadedCustomApplied = Period.HasCustomApplied;
+        _loadedShowOldPending = ShowOldPending;
+    }
+
+    private async Task ToggleOldPendingAsync()
+    {
+        ShowOldPending = !ShowOldPending;
+        if (ShowOldPending)
+            await OldDocuments.ReloadAsync();
+    }
+
+    private async Task OpenAndScrollToOldPendingAsync()
+    {
+        if (!ShowOldPending)
+        {
+            ShowOldPending = true;
+            await OldDocuments.ReloadAsync();
+        }
+        ScrollToOldPendingRequested?.Invoke();
+    }
+
     public async Task RefreshDataAsync()
     {
         IsBusy = true;
@@ -368,11 +481,13 @@ public class AdminDashboardViewModel : BaseViewModel
 
         try
         {
+            _preloadService?.Invalidate();
+            _loadedDataVersion = -1;
             var result = await _salesService.RefreshAsync();
             if (result.Success)
             {
                 LastUpdated = result.RefreshedAt;
-                await LoadDataAsync();
+                await LoadDataAsync(forceReload: true);
                 await _authService.EnsureSalespersonAccountsAsync(_aliasService.GetAllSalespeople());
             }
             else
@@ -406,12 +521,11 @@ public class AdminDashboardViewModel : BaseViewModel
         ScrollToPendingRequested?.Invoke();
     }
 
-    private async Task ExportPendingReportAsync()
+    private async Task ExportExcelReportAsync()
     {
         if (IsBusy)
             return;
 
-        IsBusy = true;
         ErrorMessage = null;
         ExportMessage = null;
         ExportedFilePath = null;
@@ -419,33 +533,23 @@ public class AdminDashboardViewModel : BaseViewModel
         try
         {
             var (from, to) = Period.Range;
-            var exportFilter = new SalesFilter
-            {
-                DateFrom = from,
-                DateTo = to,
-                SalespersonId = SelectedSalesperson?.Id,
-                Page = 1,
-                PageSize = 10000
-            };
+            var bounds = await _salesService.GetLedgerDateBoundsAsync(SelectedSalesperson?.Id);
+            var options = await Src.Views.ExportReportModalPage.PromptAsync(
+                from,
+                to,
+                bounds,
+                SelectedSalesperson?.DisplayWithId);
 
-            var overview = await _salesService.GetDocumentOverviewAsync(exportFilter);
-            var oldPage = await _salesService.GetDocumentTrackingItemsAsync(
-                exportFilter,
-                partyGroupKey: null,
-                collectionFilter: DocumentCollectionFilter.AllUncollected,
-                olderThanOneMonth: true);
-            var allPendingPage = await _salesService.GetDocumentTrackingItemsAsync(
-                exportFilter,
-                partyGroupKey: null,
-                collectionFilter: DocumentCollectionFilter.AllUncollected,
-                olderThanOneMonth: null);
+            if (options == null)
+                return;
 
-            var exportResult = await _reportExport.ExportPendingDocumentsReportAsync(
-                Period.Description,
-                SelectedSalesperson?.DisplayWithId,
-                overview,
-                oldPage.Items,
-                allPendingPage.Items);
+            IsBusy = true;
+            var exportResult = await Src.Views.ExportReportModalPage.ExecuteExportAsync(
+                _salesService,
+                _reportExport,
+                options,
+                SelectedSalesperson?.Id,
+                SelectedSalesperson?.DisplayWithId);
 
             if (!exportResult.Success)
             {
@@ -463,8 +567,8 @@ public class AdminDashboardViewModel : BaseViewModel
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"Failed to export PO/GRN report: {ex.Message}";
-            Logger.Error("ExportPendingReportAsync failed", ex);
+            ErrorMessage = $"Failed to export Excel report: {ex.Message}";
+            Logger.Error("ExportExcelReportAsync failed", ex);
         }
         finally
         {

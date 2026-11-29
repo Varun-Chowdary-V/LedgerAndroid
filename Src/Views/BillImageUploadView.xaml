@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:views="clr-namespace:LedgerAndroid.Src.Views"
+             xmlns:models="clr-namespace:LedgerAndroid.Src.Models"
+             x:Class="LedgerAndroid.Src.Views.BillImageUploadView"
+             x:Name="Self"
+             x:DataType="views:BillImageUploadView">
+
+    <Border Padding="12"
+            StrokeShape="RoundRectangle 10"
+            BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}"
+            Stroke="{AppThemeBinding Light={StaticResource CardBorder}, Dark={StaticResource CardBorderDark}}">
+        <VerticalStackLayout BindingContext="{x:Reference Self}" Spacing="8">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
+                    <Label Text="{Binding Title}"
+                           FontSize="13"
+                           FontFamily="OpenSansSemibold" />
+                    <Label Text="{Binding Subtitle}"
+                           Style="{StaticResource CaptionText}"
+                           FontSize="11"
+                           LineBreakMode="WordWrap" />
+                </VerticalStackLayout>
+                <Border Grid.Column="1"
+                        Padding="8,3"
+                        StrokeThickness="0"
+                        StrokeShape="RoundRectangle 10"
+                        IsVisible="{Binding HasStagedImages}"
+                        VerticalOptions="Center"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource PaidContainer}, Dark={StaticResource PaidContainerDark}}">
+                    <Label Text="{Binding StagedCountBadge}"
+                           FontSize="11"
+                           FontFamily="OpenSansSemibold"
+                           TextColor="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}" />
+                </Border>
+            </Grid>
+
+            <Grid x:Name="ButtonsGrid" ColumnDefinitions="*,*" ColumnSpacing="8">
+                <Button x:Name="CameraButton"
+                        Grid.Column="0"
+                        Text="Take Photo"
+                        Style="{StaticResource CompactButtonStyle}"
+                        IsVisible="{Binding ShowCameraButton}"
+                        IsEnabled="{Binding IsNotCompressing}"
+                        Clicked="OnCapturePhotoClicked"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}"
+                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                <Button x:Name="UploadButton"
+                        Grid.Column="1"
+                        Text="Upload Image"
+                        Style="{StaticResource CompactButtonStyle}"
+                        IsEnabled="{Binding IsNotCompressing}"
+                        Clicked="OnPickImageClicked"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}"
+                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+            </Grid>
+
+            <HorizontalStackLayout Spacing="8" IsVisible="{Binding IsCompressing}">
+                <ActivityIndicator IsRunning="{Binding IsCompressing}"
+                                   HeightRequest="18"
+                                   WidthRequest="18"
+                                   Color="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                                   VerticalOptions="Center" />
+                <Label Text="Compressing image..."
+                       Style="{StaticResource CaptionText}"
+                       FontSize="12"
+                       VerticalOptions="Center" />
+            </HorizontalStackLayout>
+
+            <Label Text="{Binding StatusText}"
+                   IsVisible="{Binding HasStatusText}"
+                   FontSize="11"
+                   TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}" />
+
+            <!-- Staged compressed images list (collapsed summary only, no decoded image preview) -->
+            <VerticalStackLayout BindableLayout.ItemsSource="{Binding StagedImages}"
+                                 Spacing="6"
+                                 IsVisible="{Binding HasStagedImages}">
+                <BindableLayout.ItemTemplate>
+                    <DataTemplate x:DataType="models:StagedBillImage">
+                        <Border Padding="10,8"
+                                StrokeShape="RoundRectangle 8"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <VerticalStackLayout Grid.Column="0" Spacing="1" VerticalOptions="Center">
+                                    <Label Text="{Binding FileName}"
+                                           FontSize="12"
+                                           FontFamily="OpenSansSemibold"
+                                           LineBreakMode="TailTruncation"
+                                           MaxLines="1" />
+                                    <Label Text="{Binding SizeSummary}"
+                                           Style="{StaticResource CaptionText}"
+                                           FontSize="11"
+                                           LineBreakMode="TailTruncation"
+                                           MaxLines="1" />
+                                </VerticalStackLayout>
+                                <Button Grid.Column="1"
+                                        Text="Remove"
+                                        Style="{StaticResource CompactButtonStyle}"
+                                        HeightRequest="30"
+                                        FontSize="11"
+                                        Padding="10,0"
+                                        VerticalOptions="Center"
+                                        BackgroundColor="{AppThemeBinding Light={StaticResource DangerContainer}, Dark={StaticResource DangerContainerDark}}"
+                                        TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
+                                        Command="{Binding Source={RelativeSource AncestorType={x:Type views:BillImageUploadView}}, Path=RemoveStagedCommand}"
+                                        CommandParameter="{Binding .}" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </BindableLayout.ItemTemplate>
+            </VerticalStackLayout>
+        </VerticalStackLayout>
+    </Border>
+</ContentView>

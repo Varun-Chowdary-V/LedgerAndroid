@@ -8,10 +8,13 @@
              x:DataType="viewmodels:DataEntryViewModel"
              Title="Data Entry">
 
-    <ScrollView>
-        <VerticalStackLayout x:Name="RootLayout" Padding="16" Spacing="14" MaximumWidthRequest="1040" HorizontalOptions="Fill">
-
-            <!-- Page Header -->
+    <Grid RowDefinitions="Auto,*">
+        <!-- Pinned Page Header & Status -->
+        <VerticalStackLayout Grid.Row="0"
+                             Padding="{OnPlatform Default='16,12,16,8', WinUI='20,12,20,8'}"
+                             Spacing="8"
+                             MaximumWidthRequest="{OnPlatform Default='1040', WinUI='780'}"
+                             HorizontalOptions="Fill">
             <Label Text="Data Entry"
                    Style="{StaticResource PageTitle}" />
 
@@ -33,18 +36,26 @@
                        TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
                        FontAttributes="Bold" FontSize="14" />
             </Border>
+        </VerticalStackLayout>
+
+        <ScrollView Grid.Row="1">
+            <VerticalStackLayout x:Name="RootLayout" Padding="{OnPlatform Default='16,6,16,16', WinUI='20,6,20,16'}" Spacing="{OnPlatform Default='14', WinUI='12'}" MaximumWidthRequest="{OnPlatform Default='1040', WinUI='780'}" HorizontalOptions="Fill">
 
             <!-- Navigation Tabs (Pill Buttons) -->
-            <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="{OnPlatform Default='Never', WinUI='Default'}">
-                <HorizontalStackLayout Spacing="8">
+            <ScrollView Orientation="Horizontal"
+                        HorizontalScrollBarVisibility="Never"
+                        VerticalOptions="Start">
+                <ScrollView.Resources>
+                    <Style x:Key="DataEntryTabChip" TargetType="Button" BasedOn="{StaticResource ChipButtonStyle}">
+                        <Setter Property="FontSize" Value="{OnPlatform Default='12', WinUI='13'}" />
+                        <Setter Property="Padding" Value="{OnPlatform Default='14,0', WinUI='16,0'}" />
+                    </Style>
+                </ScrollView.Resources>
+                <HorizontalStackLayout Spacing="6" Padding="0,2">
                     <Button Text="PO / GRN"
+                            Style="{StaticResource DataEntryTabChip}"
                             Command="{Binding SwitchTabCommand}"
-                            CommandParameter="6"
-                            FontSize="13"
-                            Padding="16,8"
-                            CornerRadius="20"
-                            BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                            TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
+                            CommandParameter="6">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsPoGrnTab}" Value="True">
                                 <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
@@ -54,13 +65,9 @@
                     </Button>
 
                     <Button Text="Sale"
+                            Style="{StaticResource DataEntryTabChip}"
                             Command="{Binding SwitchTabCommand}"
-                            CommandParameter="0"
-                            FontSize="13"
-                            Padding="16,8"
-                            CornerRadius="20"
-                            BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                            TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
+                            CommandParameter="0">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsSaleTab}" Value="True">
                                 <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
@@ -70,13 +77,9 @@
                     </Button>
 
                     <Button Text="Payment"
+                            Style="{StaticResource DataEntryTabChip}"
                             Command="{Binding SwitchTabCommand}"
-                            CommandParameter="1"
-                            FontSize="13"
-                            Padding="16,8"
-                            CornerRadius="20"
-                            BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                            TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
+                            CommandParameter="1">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsPaymentTab}" Value="True">
                                 <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
@@ -86,13 +89,9 @@
                     </Button>
 
                     <Button Text="Return"
+                            Style="{StaticResource DataEntryTabChip}"
                             Command="{Binding SwitchTabCommand}"
-                            CommandParameter="2"
-                            FontSize="13"
-                            Padding="16,8"
-                            CornerRadius="20"
-                            BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                            TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
+                            CommandParameter="2">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsReturnTab}" Value="True">
                                 <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
@@ -102,13 +101,9 @@
                     </Button>
 
                     <Button Text="Amendment"
+                            Style="{StaticResource DataEntryTabChip}"
                             Command="{Binding SwitchTabCommand}"
-                            CommandParameter="3"
-                            FontSize="13"
-                            Padding="16,8"
-                            CornerRadius="20"
-                            BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                            TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
+                            CommandParameter="3">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsAmendmentTab}" Value="True">
                                 <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
@@ -118,14 +113,10 @@
                     </Button>
 
                     <Button Text="Salesman"
+                            Style="{StaticResource DataEntryTabChip}"
                             IsVisible="{Binding IsAdmin}"
                             Command="{Binding SwitchTabCommand}"
-                            CommandParameter="4"
-                            FontSize="13"
-                            Padding="16,8"
-                            CornerRadius="20"
-                            BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                            TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
+                            CommandParameter="4">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsSalesmanTab}" Value="True">
                                 <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
@@ -135,13 +126,9 @@
                     </Button>
 
                     <Button Text="Party"
+                            Style="{StaticResource DataEntryTabChip}"
                             Command="{Binding SwitchTabCommand}"
-                            CommandParameter="5"
-                            FontSize="13"
-                            Padding="16,8"
-                            CornerRadius="20"
-                            BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                            TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
+                            CommandParameter="5">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsPartyTab}" Value="True">
                                 <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
@@ -169,15 +156,14 @@
                     <!-- Quick Pending Party Pills -->
                     <VerticalStackLayout Spacing="6" IsVisible="{Binding HasQuickPendingParties}">
                         <Label Text="Pending Parties (Tap to select)" FontSize="12" FontFamily="OpenSansSemibold" />
-                        <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="{OnPlatform Default='Never', WinUI='Default'}">
-                            <HorizontalStackLayout BindableLayout.ItemsSource="{Binding QuickPendingParties}" Spacing="6">
+                        <ScrollView Orientation="Horizontal"
+                                    HorizontalScrollBarVisibility="Never"
+                                    VerticalOptions="Start">
+                            <HorizontalStackLayout BindableLayout.ItemsSource="{Binding QuickPendingParties}" Spacing="6" Padding="0,2">
                                 <BindableLayout.ItemTemplate>
                                     <DataTemplate x:DataType="models:Party">
                                         <Button Text="{Binding Name}"
-                                                FontSize="11"
-                                                Padding="10,6"
-                                                MinimumHeightRequest="34"
-                                                CornerRadius="16"
+                                                Style="{StaticResource ChipButtonStyle}"
                                                 BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}"
                                                 TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
                                                 Command="{Binding Source={RelativeSource AncestorType={x:Type viewmodels:DataEntryViewModel}}, Path=SelectQuickPartyCommand}"
@@ -298,12 +284,24 @@
                                            BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
                                 </VerticalStackLayout>
 
+                                <views:BillImageUploadView Title="PO / GRN / Bill Image (Compressed)"
+                                                           Category="PO / GRN"
+                                                           StagedImages="{Binding DocStagedImages}" />
+
                                 <Button Text="Save PO / GRN Details"
                                         Command="{Binding SaveDocEntryCommand}"
                                         IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
                                         FontFamily="OpenSansSemibold"
                                         FontSize="15"
                                         CornerRadius="8" />
+
+                                <Button Text="Upload Image Only"
+                                        IsVisible="{Binding CanUploadDocImageOnly}"
+                                        Command="{Binding UploadDocImageOnlyCommand}"
+                                        IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
+                                        Style="{StaticResource CompactButtonStyle}"
+                                        BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}"
+                                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
                             </VerticalStackLayout>
                         </VerticalStackLayout>
                     </VerticalStackLayout>
@@ -424,6 +422,10 @@
                                BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
                     </VerticalStackLayout>
 
+                    <views:BillImageUploadView Title="Sale Bill / Receipt Image (Compressed)"
+                                               Category="Sale Bill"
+                                               StagedImages="{Binding SaleStagedImages}" />
+
                     <!-- Save Button -->
                     <Button Text="Save Sale"
                             Command="{Binding SaveSaleCommand}"
@@ -488,6 +490,10 @@
                                BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
                     </VerticalStackLayout>
 
+                    <views:BillImageUploadView Title="Receipt / Payment Image (Compressed)"
+                                               Category="Receipt / Payment"
+                                               StagedImages="{Binding PaymentStagedImages}" />
+
                     <!-- Save Button -->
                     <Button Text="Update Payment Status"
                             Command="{Binding SavePaymentStatusCommand}"
@@ -496,6 +502,14 @@
                             FontSize="15"
                             CornerRadius="8"
                             Margin="0,10,0,0" />
+
+                    <Button Text="Upload Receipt Image Only"
+                            IsVisible="{Binding CanUploadPaymentReceiptOnly}"
+                            Command="{Binding UploadPaymentReceiptOnlyCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
+                            Style="{StaticResource CompactButtonStyle}"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}"
+                            TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
                 </VerticalStackLayout>
             </Border>
 
@@ -558,6 +572,10 @@
                                                     SearchPlaceholder="Search return reason..." />
                     </VerticalStackLayout>
 
+                    <views:BillImageUploadView Title="Return Bill / Photo (Compressed)"
+                                               Category="Return"
+                                               StagedImages="{Binding ReturnStagedImages}" />
+
                     <!-- Save Button -->
                     <Button Text="Save Return"
                             Command="{Binding SaveReturnCommand}"
@@ -615,6 +633,10 @@
                         <Entry Text="{Binding AmendmentText}" Placeholder="Describe the amendment"
                                BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
                     </VerticalStackLayout>
+
+                    <views:BillImageUploadView Title="Amendment Document Image (Compressed)"
+                                               Category="Amendment"
+                                               StagedImages="{Binding AmendmentStagedImages}" />
 
                     <!-- Save Button -->
                     <Button Text="Save Amendment"
@@ -726,7 +748,8 @@
                 </VerticalStackLayout>
             </Border>
 
-        </VerticalStackLayout>
-    </ScrollView>
+            </VerticalStackLayout>
+        </ScrollView>
+    </Grid>
 
 </ContentPage>

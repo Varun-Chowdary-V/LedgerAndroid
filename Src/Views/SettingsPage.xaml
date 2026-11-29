@@ -7,9 +7,13 @@
              x:DataType="viewmodels:SettingsViewModel"
              Title="Settings">
 
-    <ScrollView x:Name="PageScrollView" SizeChanged="OnPageSizeChanged">
-        <VerticalStackLayout x:Name="RootLayout" Padding="16" Spacing="14" MaximumWidthRequest="1480" HorizontalOptions="Fill">
-
+    <Grid x:Name="RootGrid" RowDefinitions="Auto,*" SizeChanged="OnPageSizeChanged">
+        <!-- Pinned Page Header & Status -->
+        <VerticalStackLayout Grid.Row="0"
+                             Padding="{OnPlatform Default='16,12,16,8', WinUI='20,12,20,8'}"
+                             Spacing="8"
+                             MaximumWidthRequest="1480"
+                             HorizontalOptions="Fill">
             <Label Text="Settings" Style="{StaticResource PageTitle}" />
 
             <views:LoadingBarView IsLoading="{Binding IsBusy}" LoadingText="Updating..." />
@@ -31,286 +35,152 @@
                        TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
                        FontFamily="OpenSansSemibold" FontSize="13" />
             </Border>
+        </VerticalStackLayout>
 
-            <!-- Responsive Split Workspace: Two columns for Admin on Desktop, single column on Mobile -->
+        <ScrollView x:Name="PageScrollView" Grid.Row="1">
+            <VerticalStackLayout x:Name="RootLayout" Padding="{OnPlatform Default='16,6,16,16', WinUI='20,6,20,16'}" Spacing="14" MaximumWidthRequest="1480" HorizontalOptions="Fill">
+
+            <!-- Admin Settings Workspace: Central Hub at top/left, Data Retention below/right -->
+            <Border Padding="14" StrokeShape="RoundRectangle 10"
+                    IsVisible="{Binding IsNotAdmin}"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource DangerContainer}, Dark={StaticResource DangerContainerDark}}"
+                    Stroke="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}">
+                <Label Text="Only an Admin can configure Central Hub connectivity and data retention policies."
+                       TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
+                       FontFamily="OpenSansSemibold" FontSize="13" LineBreakMode="WordWrap" />
+            </Border>
+
             <Grid x:Name="SettingsSplitGrid"
                   ColumnDefinitions="*"
                   RowDefinitions="Auto,Auto"
                   ColumnSpacing="14"
-                  RowSpacing="14">
+                  RowSpacing="14"
+                  IsVisible="{Binding IsAdmin}">
 
-                <VerticalStackLayout x:Name="LeftSettingsColumn" Grid.Row="0" Grid.Column="0" Spacing="14" VerticalOptions="Start">
-                    <!-- Security & Session Storage Card -->
-                    <Border Padding="16" StrokeShape="RoundRectangle 12">
-                        <VerticalStackLayout Spacing="12">
-                            <Label Text="Security &amp; Session" Style="{StaticResource SectionTitle}" FontSize="16" />
+                <!-- Top Card: Central Google Drive & Email Hub -->
+                <Border x:Name="CentralHubCard" Grid.Row="0" Grid.Column="0" Padding="16" StrokeShape="RoundRectangle 12" VerticalOptions="Start">
+                    <VerticalStackLayout Spacing="10">
+                        <Label Text="Central Hub (Google Drive &amp; Email)" Style="{StaticResource SectionTitle}" FontSize="16" />
+                        <Label Text="Connects all Android phones and Windows desktop devices to one Google Drive folder (.xlsx, accounts, entries) and verification emails."
+                               Style="{StaticResource CaptionText}" />
 
-                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10"
-                                  IsVisible="{Binding IsDeviceLockAvailable}">
-                                <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
-                                    <Label Text="Phone Lock Authentication" FontFamily="OpenSansSemibold" FontSize="14" />
-                                    <Label Text="Fingerprint, face, PIN or pattern on launch" Style="{StaticResource CaptionText}" />
-                                </VerticalStackLayout>
-                                <Switch Grid.Column="1" IsToggled="{Binding IsPhoneLockEnabled}" VerticalOptions="Center" />
-                            </Grid>
+                        <Border Padding="10,8"
+                                StrokeShape="RoundRectangle 8"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}"
+                                Stroke="{AppThemeBinding Light={StaticResource CardBorder}, Dark={StaticResource CardBorderDark}}">
+                            <Label Text="{Binding CloudHubStatusBadge}"
+                                   FontSize="12"
+                                   FontFamily="OpenSansSemibold"
+                                   TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                        </Border>
 
-                            <BoxView HeightRequest="1"
-                                     IsVisible="{Binding IsDeviceLockAvailable}"
-                                     Color="{AppThemeBinding Light={StaticResource CardBorder}, Dark={StaticResource CardBorderDark}}" />
-
-                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                                <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
-                                    <Label Text="Save Password" FontFamily="OpenSansSemibold" FontSize="14" />
-                                    <Label Text="Encrypted in local device storage" Style="{StaticResource CaptionText}" />
-                                </VerticalStackLayout>
-                                <Switch Grid.Column="1" IsToggled="{Binding IsSavePasswordEnabled}" VerticalOptions="Center" />
-                            </Grid>
-
-                            <Button Text="Clear Saved Password"
-                                    Command="{Binding ClearSavedCredentialsCommand}"
-                                    FontSize="13"
-                                    Padding="10,8"
-                                    BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                    TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="Apps Script Web App URL" Style="{StaticResource CardTitle}" />
+                            <Entry Text="{Binding CloudHubUrl}"
+                                   Keyboard="Url"
+                                   Placeholder="https://script.google.com/macros/s/.../exec"
+                                   ClearButtonVisibility="WhileEditing"
+                                   BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
                         </VerticalStackLayout>
-                    </Border>
 
-                    <!-- Theme Selector Card -->
-                    <Border Padding="16" StrokeShape="RoundRectangle 12">
-                        <VerticalStackLayout Spacing="12">
-                            <Label Text="Appearance" Style="{StaticResource SectionTitle}" FontSize="16" />
-
-                            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
-                                <Button Grid.Column="0" Text="System" Command="{Binding SetThemeCommand}" CommandParameter="System"
-                                        FontSize="12" MinimumWidthRequest="0" Padding="6,8" CornerRadius="8" VerticalOptions="Fill"
-                                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
-                                    <Button.Triggers>
-                                        <DataTrigger TargetType="Button" Binding="{Binding IsSystemTheme}" Value="True">
-                                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                            <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
-                                        </DataTrigger>
-                                    </Button.Triggers>
-                                </Button>
-
-                                <Button Grid.Column="1" Text="Light" Command="{Binding SetThemeCommand}" CommandParameter="Light"
-                                        FontSize="12" MinimumWidthRequest="0" Padding="6,8" CornerRadius="8" VerticalOptions="Fill"
-                                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
-                                    <Button.Triggers>
-                                        <DataTrigger TargetType="Button" Binding="{Binding IsLightTheme}" Value="True">
-                                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                            <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
-                                        </DataTrigger>
-                                    </Button.Triggers>
-                                </Button>
-
-                                <Button Grid.Column="2" Text="Dark" Command="{Binding SetThemeCommand}" CommandParameter="Dark"
-                                        FontSize="12" MinimumWidthRequest="0" Padding="6,8" CornerRadius="8" VerticalOptions="Fill"
-                                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
-                                    <Button.Triggers>
-                                        <DataTrigger TargetType="Button" Binding="{Binding IsDarkTheme}" Value="True">
-                                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                            <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
-                                        </DataTrigger>
-                                    </Button.Triggers>
-                                </Button>
-                            </Grid>
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="Sync Secret Key" Style="{StaticResource CardTitle}" />
+                            <Entry Text="{Binding CloudHubApiKey}"
+                                   IsPassword="True"
+                                   Placeholder="{Binding CloudHubKeyPlaceholder}"
+                                   BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
                         </VerticalStackLayout>
-                    </Border>
 
-                    <!-- Account Shortcuts -->
-                    <Border Padding="16" StrokeShape="RoundRectangle 12">
-                        <VerticalStackLayout Spacing="10">
-                            <Label Text="Account" Style="{StaticResource SectionTitle}" FontSize="16" />
-                            <Label Text="{Binding SignedInLabel}" Style="{StaticResource CaptionText}" />
-
-                            <Button Text="Edit Profile"
-                                    Command="{Binding OpenProfileCommand}"
-                                    BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}"
-                                    TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
-
-                            <Button Text="Reset Password"
-                                    Command="{Binding OpenResetPasswordCommand}"
-                                    BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                    TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
-
-                            <Button Text="Manage User Accounts"
-                                    Command="{Binding OpenManageAccountsCommand}"
-                                    IsVisible="{Binding IsAdmin}"
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                            <Button Grid.Column="0"
+                                    Text="Save &amp; Test Hub"
+                                    Command="{Binding SaveAndTestCloudHubCommand}"
+                                    MinimumWidthRequest="0"
+                                    VerticalOptions="Fill"
+                                    IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}" />
+                            <Button Grid.Column="1"
+                                    Text="Sync Now"
+                                    Command="{Binding SyncCloudHubCommand}"
+                                    MinimumWidthRequest="0"
+                                    VerticalOptions="Fill"
+                                    IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
                                     BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
                                     TextColor="{AppThemeBinding Light={StaticResource TextOnPrimary}, Dark={StaticResource PrimaryDarkText}}" />
-
-                            <Button Text="Sign Out"
-                                    Command="{Binding SignOutCommand}"
-                                    BackgroundColor="{AppThemeBinding Light={StaticResource DangerContainer}, Dark={StaticResource DangerContainerDark}}"
-                                    TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}" />
-                        </VerticalStackLayout>
-                    </Border>
-
-                    <!-- App Brand Info -->
-                    <Border Padding="16" StrokeShape="RoundRectangle 12"
-                            BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
-                            <Image Grid.Column="0" Source="app_logo.png" WidthRequest="48" HeightRequest="48" VerticalOptions="Center" />
-                            <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
-                                <Label Text="Sri Indira Marketing" Style="{StaticResource CardTitle}" FontSize="15" LineBreakMode="TailTruncation" MaxLines="1" />
-                                <Label Text="Sales &amp; Collections Ledger · v1.0" Style="{StaticResource CaptionText}" LineBreakMode="WordWrap" />
-                            </VerticalStackLayout>
                         </Grid>
-                    </Border>
-                </VerticalStackLayout>
 
-                <VerticalStackLayout x:Name="RightSettingsColumn"
-                                     Grid.Row="1" Grid.Column="0"
-                                     Spacing="14"
-                                     VerticalOptions="Start"
-                                     IsVisible="{Binding IsAdmin}">
-                    <!-- Central Google Drive & Email Hub (Admin only - Option 2B) -->
-                    <Border Padding="16" StrokeShape="RoundRectangle 12">
-                        <VerticalStackLayout Spacing="10">
-                            <Label Text="Central Hub (Google Drive &amp; Email)" Style="{StaticResource SectionTitle}" FontSize="16" />
-                            <Label Text="Connects all Android phones and Windows desktop devices to one Google Drive folder (.xlsx, accounts, entries) and verification emails."
-                                   Style="{StaticResource CaptionText}" />
+                        <Button Text="Disconnect Hub (Use Local Device)"
+                                Style="{StaticResource CompactButtonStyle}"
+                                Command="{Binding ClearCloudHubCommand}"
+                                IsVisible="{Binding IsCloudHubConnected}"
+                                IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}" />
+                    </VerticalStackLayout>
+                </Border>
 
-                            <Border Padding="10,8"
-                                    StrokeShape="RoundRectangle 8"
-                                    BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}"
-                                    Stroke="{AppThemeBinding Light={StaticResource CardBorder}, Dark={StaticResource CardBorderDark}}">
-                                <Label Text="{Binding CloudHubStatusBadge}"
-                                       FontSize="12"
-                                       FontFamily="OpenSansSemibold"
-                                       TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
-                            </Border>
-
-                            <VerticalStackLayout Spacing="4">
-                                <Label Text="Apps Script Web App URL" Style="{StaticResource CardTitle}" />
-                                <Entry Text="{Binding CloudHubUrl}"
-                                       Keyboard="Url"
-                                       Placeholder="https://script.google.com/macros/s/.../exec"
-                                       ClearButtonVisibility="WhileEditing"
-                                       BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
-                            </VerticalStackLayout>
-
-                            <VerticalStackLayout Spacing="4">
-                                <Label Text="Sync Secret Key" Style="{StaticResource CardTitle}" />
-                                <Entry Text="{Binding CloudHubApiKey}"
-                                       IsPassword="True"
-                                       Placeholder="{Binding CloudHubKeyPlaceholder}"
-                                       BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
-                            </VerticalStackLayout>
-
-                            <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
-                                <Button Grid.Column="0"
-                                        Text="Save &amp; Test Hub"
-                                        Command="{Binding SaveAndTestCloudHubCommand}"
-                                        MinimumWidthRequest="0"
-                                        VerticalOptions="Fill"
-                                        IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}" />
-                                <Button Grid.Column="1"
-                                        Text="Sync Now"
-                                        Command="{Binding SyncCloudHubCommand}"
-                                        MinimumWidthRequest="0"
-                                        VerticalOptions="Fill"
-                                        IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
-                                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                                        TextColor="{AppThemeBinding Light={StaticResource TextOnPrimary}, Dark={StaticResource PrimaryDarkText}}" />
-                            </Grid>
-
-                            <Button Text="Disconnect Hub (Use Local Device)"
-                                    Command="{Binding ClearCloudHubCommand}"
-                                    IsVisible="{Binding IsCloudHubConnected}"
-                                    IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
-                                    FontSize="12"
-                                    Padding="10,8"
-                                    BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                    TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
-                        </VerticalStackLayout>
-                    </Border>
-
-                    <!-- Data Retention & Duplicate Cleanup Policy (Admin only) -->
-                    <Border Padding="16" StrokeShape="RoundRectangle 12">
-                        <VerticalStackLayout Spacing="10">
+                <!-- Data Retention & Duplicate Cleanup Policy -->
+                <Border x:Name="RetentionCard" Grid.Row="1" Grid.Column="0" Padding="16" StrokeShape="RoundRectangle 12" VerticalOptions="Start">
+                    <VerticalStackLayout Spacing="10">
                             <Label Text="Data Retention &amp; Duplicates" Style="{StaticResource SectionTitle}" FontSize="16" />
                             <Label Text="Decide how many months (minimum 1 month) to keep active, remove duplicates, and compress or delete older data."
                                    Style="{StaticResource CaptionText}" LineBreakMode="WordWrap" />
 
                             <Label Text="Quick Retention Period" Style="{StaticResource CardTitle}" />
-                            <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="6" RowSpacing="6">
-                                <Button Grid.Row="0" Grid.Column="0" Text="1M (Min)"
-                                        Command="{Binding SetRetentionMonthsCommand}" CommandParameter="1"
-                                        FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="36" Padding="6,6" CornerRadius="8" VerticalOptions="Fill"
-                                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
-                                    <Button.Triggers>
-                                        <DataTrigger TargetType="Button" Binding="{Binding IsRetention1M}" Value="True">
-                                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                            <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
-                                        </DataTrigger>
-                                    </Button.Triggers>
-                                </Button>
-                                <Button Grid.Row="0" Grid.Column="1" Text="3 Months"
-                                        Command="{Binding SetRetentionMonthsCommand}" CommandParameter="3"
-                                        FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="36" Padding="6,6" CornerRadius="8" VerticalOptions="Fill"
-                                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
-                                    <Button.Triggers>
-                                        <DataTrigger TargetType="Button" Binding="{Binding IsRetention3M}" Value="True">
-                                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                            <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
-                                        </DataTrigger>
-                                    </Button.Triggers>
-                                </Button>
-                                <Button Grid.Row="0" Grid.Column="2" Text="6 Months"
-                                        Command="{Binding SetRetentionMonthsCommand}" CommandParameter="6"
-                                        FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="36" Padding="6,6" CornerRadius="8" VerticalOptions="Fill"
-                                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
-                                    <Button.Triggers>
-                                        <DataTrigger TargetType="Button" Binding="{Binding IsRetention6M}" Value="True">
-                                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                            <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
-                                        </DataTrigger>
-                                    </Button.Triggers>
-                                </Button>
-                                <Button Grid.Row="1" Grid.Column="0" Text="12 Months"
-                                        Command="{Binding SetRetentionMonthsCommand}" CommandParameter="12"
-                                        FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="36" Padding="6,6" CornerRadius="8" VerticalOptions="Fill"
-                                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
-                                    <Button.Triggers>
-                                        <DataTrigger TargetType="Button" Binding="{Binding IsRetention12M}" Value="True">
-                                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                            <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
-                                        </DataTrigger>
-                                    </Button.Triggers>
-                                </Button>
-                                <Button Grid.Row="1" Grid.Column="1" Text="24 Months"
-                                        Command="{Binding SetRetentionMonthsCommand}" CommandParameter="24"
-                                        FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="36" Padding="6,6" CornerRadius="8" VerticalOptions="Fill"
-                                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
-                                    <Button.Triggers>
-                                        <DataTrigger TargetType="Button" Binding="{Binding IsRetention24M}" Value="True">
-                                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                            <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
-                                        </DataTrigger>
-                                    </Button.Triggers>
-                                </Button>
-                                <Button Grid.Row="1" Grid.Column="2" Text="36 Months"
-                                        Command="{Binding SetRetentionMonthsCommand}" CommandParameter="36"
-                                        FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="36" Padding="6,6" CornerRadius="8" VerticalOptions="Fill"
-                                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
-                                    <Button.Triggers>
-                                        <DataTrigger TargetType="Button" Binding="{Binding IsRetention36M}" Value="True">
-                                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                            <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
-                                        </DataTrigger>
-                                    </Button.Triggers>
-                                </Button>
-                            </Grid>
+                            <ScrollView Orientation="Horizontal"
+                                        HorizontalScrollBarVisibility="Never"
+                                        VerticalOptions="Start">
+                                <ScrollView.Resources>
+                                    <Style TargetType="Button" BasedOn="{StaticResource ChipButtonStyle}" />
+                                </ScrollView.Resources>
+                                <HorizontalStackLayout Spacing="6" Padding="0,2">
+                                    <Button Text="1M (Min)" Command="{Binding SetRetentionMonthsCommand}" CommandParameter="1">
+                                        <Button.Triggers>
+                                            <DataTrigger TargetType="Button" Binding="{Binding IsRetention1M}" Value="True">
+                                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                                <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
+                                            </DataTrigger>
+                                        </Button.Triggers>
+                                    </Button>
+                                    <Button Text="3 Months" Command="{Binding SetRetentionMonthsCommand}" CommandParameter="3">
+                                        <Button.Triggers>
+                                            <DataTrigger TargetType="Button" Binding="{Binding IsRetention3M}" Value="True">
+                                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                                <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
+                                            </DataTrigger>
+                                        </Button.Triggers>
+                                    </Button>
+                                    <Button Text="6 Months" Command="{Binding SetRetentionMonthsCommand}" CommandParameter="6">
+                                        <Button.Triggers>
+                                            <DataTrigger TargetType="Button" Binding="{Binding IsRetention6M}" Value="True">
+                                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                                <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
+                                            </DataTrigger>
+                                        </Button.Triggers>
+                                    </Button>
+                                    <Button Text="12 Months" Command="{Binding SetRetentionMonthsCommand}" CommandParameter="12">
+                                        <Button.Triggers>
+                                            <DataTrigger TargetType="Button" Binding="{Binding IsRetention12M}" Value="True">
+                                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                                <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
+                                            </DataTrigger>
+                                        </Button.Triggers>
+                                    </Button>
+                                    <Button Text="24 Months" Command="{Binding SetRetentionMonthsCommand}" CommandParameter="24">
+                                        <Button.Triggers>
+                                            <DataTrigger TargetType="Button" Binding="{Binding IsRetention24M}" Value="True">
+                                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                                <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
+                                            </DataTrigger>
+                                        </Button.Triggers>
+                                    </Button>
+                                    <Button Text="36 Months" Command="{Binding SetRetentionMonthsCommand}" CommandParameter="36">
+                                        <Button.Triggers>
+                                            <DataTrigger TargetType="Button" Binding="{Binding IsRetention36M}" Value="True">
+                                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                                <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
+                                            </DataTrigger>
+                                        </Button.Triggers>
+                                    </Button>
+                                </HorizontalStackLayout>
+                            </ScrollView>
 
                             <VerticalStackLayout Spacing="4">
                                 <Label Text="Custom Retention Period (Months, min 1)" Style="{StaticResource CardTitle}" />
@@ -322,11 +192,11 @@
 
                             <Label Text="Action for Previous Data (&gt; Retention Period)" Style="{StaticResource CardTitle}" />
                             <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                <Grid.Resources>
+                                    <Style TargetType="Button" BasedOn="{StaticResource CompactButtonStyle}" />
+                                </Grid.Resources>
                                 <Button Grid.Column="0" Text="Compress Archive (.gz)"
-                                        Command="{Binding SetRetentionActionCommand}" CommandParameter="Compress"
-                                        FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="38" Padding="6,6" CornerRadius="8" VerticalOptions="Fill"
-                                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
+                                        Command="{Binding SetRetentionActionCommand}" CommandParameter="Compress">
                                     <Button.Triggers>
                                         <DataTrigger TargetType="Button" Binding="{Binding IsCompressAction}" Value="True">
                                             <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
@@ -335,10 +205,7 @@
                                     </Button.Triggers>
                                 </Button>
                                 <Button Grid.Column="1" Text="Delete Permanently"
-                                        Command="{Binding SetRetentionActionCommand}" CommandParameter="Delete"
-                                        FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="38" Padding="6,6" CornerRadius="8" VerticalOptions="Fill"
-                                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
+                                        Command="{Binding SetRetentionActionCommand}" CommandParameter="Delete">
                                     <Button.Triggers>
                                         <DataTrigger TargetType="Button" Binding="{Binding IsDeleteAction}" Value="True">
                                             <Setter Property="BackgroundColor" Value="{StaticResource DangerText}" />
@@ -389,66 +256,30 @@
                             <Grid ColumnDefinitions="*,*" ColumnSpacing="10" IsVisible="{Binding HasCompressedArchive}">
                                 <Button Grid.Column="0"
                                         Text="Export Archive (.xlsx)"
+                                        Style="{StaticResource CompactButtonStyle}"
                                         Command="{Binding ExportCompressedArchiveCommand}"
-                                        FontSize="12" MinimumWidthRequest="0" VerticalOptions="Fill"
                                         IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
-                                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
                                         TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
                                 <Button Grid.Column="1"
                                         Text="Delete Local Archive"
+                                        Style="{StaticResource CompactButtonStyle}"
                                         Command="{Binding DeleteCompressedArchiveCommand}"
-                                        FontSize="12" MinimumWidthRequest="0" VerticalOptions="Fill"
                                         IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
                                         BackgroundColor="{AppThemeBinding Light={StaticResource DangerContainer}, Dark={StaticResource DangerContainerDark}}"
                                         TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}" />
                             </Grid>
 
                             <Button Text="Open / Share Exported Archive"
+                                    Style="{StaticResource CompactButtonStyle}"
                                     Command="{Binding OpenExportedArchiveCommand}"
                                     IsVisible="{Binding HasExportedArchiveFile}"
-                                    FontSize="12" Padding="10,8" />
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                                    TextColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource PrimaryDarkText}}" />
                         </VerticalStackLayout>
                     </Border>
-
-                    <!-- Fallback Email SMTP Setup (Admin only) -->
-                    <Border Padding="16" StrokeShape="RoundRectangle 12">
-                        <VerticalStackLayout Spacing="10">
-                            <Label Text="Fallback Email (SMTP)" Style="{StaticResource SectionTitle}" FontSize="16" />
-                            <Label Text="Used only when Central Hub is not configured. When Central Hub is active, reset codes send via Google Drive Hub."
-                                   Style="{StaticResource CaptionText}" />
-
-                            <VerticalStackLayout Spacing="4">
-                                <Label Text="SMTP Host" Style="{StaticResource CardTitle}" />
-                                <Entry Text="{Binding SmtpHost}" Placeholder="smtp.office365.com or smtp.gmail.com"
-                                       BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
-                            </VerticalStackLayout>
-
-                            <VerticalStackLayout Spacing="4">
-                                <Label Text="SMTP Port" Style="{StaticResource CardTitle}" />
-                                <Entry Text="{Binding SmtpPortText}" Keyboard="Numeric" Placeholder="587"
-                                       BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
-                            </VerticalStackLayout>
-
-                            <VerticalStackLayout Spacing="4">
-                                <Label Text="Sender Email" Style="{StaticResource CardTitle}" />
-                                <Entry Text="{Binding SmtpSenderEmail}" Keyboard="Email" Placeholder="sender@company.com"
-                                       BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
-                            </VerticalStackLayout>
-
-                            <VerticalStackLayout Spacing="4">
-                                <Label Text="App Password" Style="{StaticResource CardTitle}" />
-                                <Entry Text="{Binding SmtpAppPassword}" IsPassword="True" Placeholder="{Binding SmtpPasswordPlaceholder}"
-                                       BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
-                            </VerticalStackLayout>
-
-                            <Button Text="Save Email Settings"
-                                    Command="{Binding SaveSmtpSettingsCommand}"
-                                    IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}" />
-                        </VerticalStackLayout>
-                    </Border>
-                </VerticalStackLayout>
             </Grid>
 
-        </VerticalStackLayout>
-    </ScrollView>
+            </VerticalStackLayout>
+        </ScrollView>
+    </Grid>
 </ContentPage>

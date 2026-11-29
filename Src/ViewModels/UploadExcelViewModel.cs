@@ -14,6 +14,10 @@ public sealed class UploadExcelViewModel : BaseViewModel
     private readonly IAuthService _authService;
     private readonly ICloudHubService _cloudHub;
 
+    private bool _hasLoaded;
+    private long _loadedSalesVersion = -1;
+    private long _loadedAuthVersion = -1;
+    private string _loadedUserKey = string.Empty;
     private bool _isAuthorizedAdmin;
     private bool _mergeWithExisting = true;
     private string _activeWorkbookName = string.Empty;
@@ -108,17 +112,32 @@ public sealed class UploadExcelViewModel : BaseViewModel
         GoBackToDashboardCommand = new Command(async () => await Shell.Current.GoToAsync("//AdminDashboard"));
     }
 
-    public async Task LoadAsync()
+    public async Task LoadAsync(bool forceReload = false)
     {
-        IsBusy = true;
-        LoadingText = "Checking workbook status...";
-        SuccessMessage = null;
-        StatusErrorMessage = null;
+        RefreshWorkbookState();
 
         try
         {
             var session = await _sessionService.RestoreSessionAsync();
             var liveUser = session != null ? await _authService.GetUserAsync(session.Username) ?? session : null;
+            var userKey = liveUser?.Username?.Trim() ?? string.Empty;
+            var salesVersion = _salesService.DataVersion;
+            var authVersion = _authService.DataVersion;
+
+            if (!forceReload &&
+                _hasLoaded &&
+                _loadedSalesVersion == salesVersion &&
+                _loadedAuthVersion == authVersion &&
+                string.Equals(_loadedUserKey, userKey, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            IsBusy = true;
+            LoadingText = "Checking workbook status...";
+            SuccessMessage = null;
+            StatusErrorMessage = null;
+
             IsAuthorizedAdmin = liveUser?.Role == Role.Admin;
 
             if (!IsAuthorizedAdmin)
@@ -133,6 +152,10 @@ public sealed class UploadExcelViewModel : BaseViewModel
             }
 
             RefreshWorkbookState();
+            _loadedSalesVersion = _salesService.DataVersion;
+            _loadedAuthVersion = _authService.DataVersion;
+            _loadedUserKey = userKey;
+            _hasLoaded = true;
         }
         finally
         {

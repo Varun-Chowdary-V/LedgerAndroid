@@ -16,12 +16,8 @@
                        VerticalOptions="Center" />
                 <Button Grid.Column="1"
                         Text="Close"
-                        Clicked="OnCancelClicked"
-                        FontSize="12"
-                        MinimumWidthRequest="0"
-                        Padding="12,8"
-                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
+                        Style="{StaticResource CompactButtonStyle}"
+                        Clicked="OnCancelClicked" />
             </Grid>
 
             <Border Padding="14" StrokeShape="RoundRectangle 10"
@@ -92,6 +88,10 @@
                                Placeholder="Leave blank or enter GRN amount"
                                BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
                     </VerticalStackLayout>
+
+                    <views:BillImageUploadView x:Name="ImageUploadView"
+                                               Title="PO / GRN / Bill Image (Compressed)"
+                                               Category="PO / GRN" />
 
                     <views:LoadingBarView x:Name="SavingBar" IsLoading="False" LoadingText="Saving PO / GRN..." />
 

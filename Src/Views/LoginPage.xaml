@@ -47,56 +47,28 @@
                                Placeholder="{Binding PasswordPlaceholder}"
                                ReturnType="Done"
                                ReturnCommand="{Binding LoginCommand}"
+                               VerticalOptions="Center"
                                BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}"
                                IsPassword="{Binding HidePassword}" />
                         <Button Grid.Column="1"
                                 Text="{Binding PasswordToggleLabel}"
+                                Style="{StaticResource CompactButtonStyle}"
                                 Command="{Binding TogglePasswordCommand}"
                                 IsVisible="{Binding CanShowPasswordToggle}"
-                                FontSize="12"
-                                MinimumWidthRequest="0"
-                                Padding="12,8"
-                                BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
-                    </Grid>
-
-                    <Label Text="Saved password stored securely (hidden unless typed)"
-                           IsVisible="{Binding HasSavedPasswordForUser}"
-                           Style="{StaticResource CaptionText}"
-                           FontSize="11" />
-
-                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                        <CheckBox Grid.Column="0" IsChecked="{Binding RememberPassword}" VerticalOptions="Center" />
-                        <Label Grid.Column="1" Text="Save Password"
-                               VerticalOptions="Center"
-                               FontSize="13"
-                               FontFamily="OpenSansSemibold">
-                            <Label.GestureRecognizers>
-                                <TapGestureRecognizer Tapped="OnRememberPasswordTapped" />
-                            </Label.GestureRecognizers>
-                        </Label>
+                                VerticalOptions="Center" />
                     </Grid>
 
                     <Button Text="Sign In"
                             Command="{Binding LoginCommand}"
-                            HeightRequest="50"
-                            IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
-                            Margin="0,4,0,0" />
-
-                    <Button Text="Sign in with Phone Lock"
-                            Command="{Binding UnlockWithPhoneLockCommand}"
-                            IsVisible="{Binding CanUsePhoneLock}"
-                            IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
                             HeightRequest="46"
-                            BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}"
-                            TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                            Margin="0,4,0,0"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}" />
 
                     <Button Text="Forgot Password?"
+                            Style="{StaticResource CompactButtonStyle}"
                             Command="{Binding ForgotPasswordCommand}"
                             IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
                             FontSize="13"
-                            Padding="6,4"
-                            MinimumHeightRequest="36"
                             HorizontalOptions="Center"
                             BackgroundColor="{StaticResource Transparent}"
                             TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />

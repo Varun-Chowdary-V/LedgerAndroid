@@ -8,11 +8,38 @@ public static class Constants
     public const bool ImapUseSsl = true;
     public const string SearchKeyword = "sales register";
 
-    // Workbook Sheet Names (exact from source)
-    public const string SalesSheetName = "Sales 2024 to";
-    public const string SalesHistorySheetName = "Sales 2024 to";
-    public const string ReturnSheetName = "RETURN";
-    public const string AmendmentSheetName = "Amindment";
+    // Canonical Workbook Sheet Names (parser accepts Sale%, Return%, Amindment%/Amendment% and merges multiple matches)
+    public const string SalesSheetName = "Sales";
+    public const string SalesHistorySheetName = "Sales";
+    public const string ReturnSheetName = "Return";
+    public const string AmendmentSheetName = "Amendment";
+
+    public static bool IsSalesSheetName(string? sheetName)
+    {
+        var trimmed = sheetName?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+            return false;
+
+        // Match Sale* (e.g., Sales, Sale, Sale1, Sales 2024 to) while excluding Salesperson/Salesman stock or summary tabs.
+        return trimmed.StartsWith("Sale", StringComparison.OrdinalIgnoreCase) &&
+               !trimmed.StartsWith("Salesperson", StringComparison.OrdinalIgnoreCase) &&
+               !trimmed.StartsWith("Salesman", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool IsReturnSheetName(string? sheetName)
+    {
+        var trimmed = sheetName?.Trim();
+        return !string.IsNullOrEmpty(trimmed) &&
+               trimmed.StartsWith("Return", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool IsAmendmentSheetName(string? sheetName)
+    {
+        var trimmed = sheetName?.Trim();
+        return !string.IsNullOrEmpty(trimmed) &&
+               (trimmed.StartsWith("Amindment", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("Amendment", StringComparison.OrdinalIgnoreCase));
+    }
 
     // Column counts
     public const int SalesColumnCount = 19; // A-S
@@ -37,6 +64,8 @@ public static class Constants
     public const string RetentionPolicyPendingSyncPrefKey = "retention_policy_pending_cloud_sync";
     public const string RetentionArchiveFileName = "retention_archive_v1.json.gz";
     public const string RetentionArchiveSummaryFileName = "retention_archive_summary_v1.json";
+    public const string BillImagesIndexFileName = "bill_images_index_v1.json";
+    public const string BillImagesCacheDirName = "bill_images_cache";
     public const string CloudWorkbookVersionPrefKey = "cloud_workbook_version";
     public const string CloudWorkbookUpdatedUtcPrefKey = "cloud_workbook_updated_utc";
     public const string UsersPendingSyncPrefKey = "users_pending_cloud_sync";

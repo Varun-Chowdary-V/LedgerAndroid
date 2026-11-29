@@ -33,6 +33,10 @@ public sealed class DataEntryViewModel : BaseViewModel, IQueryAttributable
     private string? _pendingPartyQueryName;
     private string? _currentSalespersonId;
     private bool _isAdmin;
+    private bool _hasLoadedLookups;
+    private long _loadedSalesVersion = -1;
+    private string _loadedUserKey = string.Empty;
+    private Task? _inflightLoadLookupsTask;
     private string? _successMessage;
     private string? _errorMessage;
 
@@ -50,13 +54,23 @@ public sealed class DataEntryViewModel : BaseViewModel, IQueryAttributable
         }
     }
 
+    // Staged compressed images per entry tab (never expanded during entry)
+    public ObservableCollection<StagedBillImage> DocStagedImages { get; } = new();
+    public ObservableCollection<StagedBillImage> SaleStagedImages { get; } = new();
+    public ObservableCollection<StagedBillImage> PaymentStagedImages { get; } = new();
+    public ObservableCollection<StagedBillImage> ReturnStagedImages { get; } = new();
+    public ObservableCollection<StagedBillImage> AmendmentStagedImages { get; } = new();
+
+    public bool CanUploadDocImageOnly => HasSelectedDocBill && DocStagedImages.Count > 0;
+    public bool CanUploadPaymentReceiptOnly => HasPaymentSelectedSale && PaymentStagedImages.Count > 0;
+
     // Dropdown collections
-    public ObservableCollection<Salesperson> Salespeople { get; } = new();
-    public ObservableCollection<Party> Parties { get; } = new();
-    public ObservableCollection<Sale> ExistingSales { get; } = new();
-    public ObservableCollection<Party> QuickPendingParties { get; } = new();
-    public ObservableCollection<DocPartyBillRow> DocPartyBills { get; } = new();
-    public ObservableCollection<DocPartyBillRow> RecentDocPartyBills { get; } = new();
+    public ObservableRangeCollection<Salesperson> Salespeople { get; } = new();
+    public ObservableRangeCollection<Party> Parties { get; } = new();
+    public ObservableRangeCollection<Sale> ExistingSales { get; } = new();
+    public ObservableRangeCollection<Party> QuickPendingParties { get; } = new();
+    public ObservableRangeCollection<DocPartyBillRow> DocPartyBills { get; } = new();
+    public ObservableRangeCollection<DocPartyBillRow> RecentDocPartyBills { get; } = new();
 
     public IReadOnlyList<DeliveryStatus> DeliveryStatuses { get; } = new[]
     {
@@ -203,6 +217,7 @@ public sealed class DataEntryViewModel : BaseViewModel, IQueryAttributable
             if (SetProperty(ref _paymentSelectedSale, value))
             {
                 OnPropertyChanged(nameof(HasPaymentSelectedSale));
+                OnPropertyChanged(nameof(CanUploadPaymentReceiptOnly));
                 OnPropertyChanged(nameof(PaymentSelectedSaleStatusCaption));
                 if (value != null)
                 {
@@ -356,6 +371,7 @@ public sealed class DataEntryViewModel : BaseViewModel, IQueryAttributable
             if (SetProperty(ref _selectedDocBill, value))
             {
                 OnPropertyChanged(nameof(HasSelectedDocBill));
+                OnPropertyChanged(nameof(CanUploadDocImageOnly));
                 PopulateDocBillForm(value);
             }
         }
@@ -384,6 +400,8 @@ public sealed class DataEntryViewModel : BaseViewModel, IQueryAttributable
     public ICommand SelectQuickPartyCommand { get; }
     public ICommand SelectDocBillRowCommand { get; }
     public ICommand SaveDocEntryCommand { get; }
+    public ICommand UploadDocImageOnlyCommand { get; }
+    public ICommand UploadPaymentReceiptOnlyCommand { get; }
     public ICommand RefreshLookupsCommand { get; }
 
     public DataEntryViewModel(
@@ -426,9 +444,12 @@ public sealed class DataEntryViewModel : BaseViewModel, IQueryAttributable
                 SelectedDocBill = row;
         });
         SaveDocEntryCommand = new Command(async () => await SaveDocEntryAsync());
-        RefreshLookupsCommand = new Command(async () => await LoadLookupsAsync());
+        UploadDocImageOnlyCommand = new Command(async () => await UploadDocImageOnlyAsync());
+        UploadPaymentReceiptOnlyCommand = new Command(async () => await UploadPaymentReceiptOnlyAsync());
+        RefreshLookupsCommand = new Command(async () => await LoadLookupsAsync(forceReload: true));
 
-        _ = LoadLookupsAsync();
+        DocStagedImages.CollectionChanged += (_, _) => OnPropertyChanged(nameof(CanUploadDocImageOnly));
+        PaymentStagedImages.CollectionChanged += (_, _) => OnPropertyChanged(nameof(CanUploadPaymentReceiptOnly));
     }
 
     public void ApplyQueryAttributes(IDictionary<string, object> query)
@@ -449,9 +470,18 @@ public sealed class DataEntryViewModel : BaseViewModel, IQueryAttributable
         }
     }
 
-    public async Task LoadLookupsAsync()
+    public Task LoadLookupsAsync(bool forceReload = false)
     {
-        IsBusy = true;
+        if (!forceReload && _inflightLoadLookupsTask != null && !_inflightLoadLookupsTask.IsCompleted)
+            return _inflightLoadLookupsTask;
+
+        var task = LoadLookupsInternalAsync(forceReload);
+        _inflightLoadLookupsTask = task;
+        return task;
+    }
+
+    private async Task LoadLookupsInternalAsync(bool forceReload)
+    {
         try
         {
             var sessionUser = await _sessionService.RestoreSessionAsync();
@@ -462,48 +492,62 @@ public sealed class DataEntryViewModel : BaseViewModel, IQueryAttributable
             if (!IsAdmin && !_hasExplicitTabRequest)
                 SelectedTab = PoGrnTabIndex;
 
-            // Load salespeople
-            Salespeople.Clear();
-            foreach (var sp in _aliasService.GetAllSalespeople())
+            var userKey = $"{liveUser?.Username?.Trim()}|{(IsAdmin ? "Admin" : _currentSalespersonId)}";
+            var salesVersion = _salesService.DataVersion;
+            if (!forceReload &&
+                _hasLoadedLookups &&
+                _loadedSalesVersion == salesVersion &&
+                string.Equals(_loadedUserKey, userKey, StringComparison.OrdinalIgnoreCase))
             {
-                Salespeople.Add(sp);
+                TrySelectPendingPartyByName();
+                return;
             }
 
-            // Load parties
-            Parties.Clear();
-            var partyList = await _salesService.GetDistinctPartyListAsync();
-            foreach (var p in partyList)
-            {
-                Parties.Add(p);
-            }
+            IsBusy = true;
 
-            // Highlight pending PO/GRN parties for fast 1-tap selection
-            var pendingPage = await _salesService.GetDocumentTrackingItemsAsync(
+            var allSalespeopleTask = Task.Run(() => _aliasService.GetAllSalespeople());
+            var partyListTask = _salesService.GetDistinctPartyListAsync();
+            var pendingPageTask = _salesService.GetDocumentTrackingItemsAsync(
                 new SalesFilter { SalespersonId = _currentSalespersonId, Page = 1, PageSize = 50 },
                 partyGroupKey: null,
                 collectionFilter: DocumentCollectionFilter.AllUncollected);
-            QuickPendingParties.Clear();
-            foreach (var item in pendingPage.Items)
-            {
-                if (QuickPendingParties.Any(p => p.Id.Equals(item.SaleItem.PartyId, StringComparison.OrdinalIgnoreCase)))
-                    continue;
-                QuickPendingParties.Add(new Party
-                {
-                    Id = item.SaleItem.PartyId,
-                    Name = item.SaleItem.PartyName
-                });
-                if (QuickPendingParties.Count >= 12)
-                    break;
-            }
-            OnPropertyChanged(nameof(HasQuickPendingParties));
+            var salesListTask = _salesService.GetAllSalesForLookupAsync();
 
-            // Load recent sales for dropdown lookup
-            ExistingSales.Clear();
-            var salesList = await _salesService.GetAllSalesForLookupAsync();
-            foreach (var s in salesList)
+            await Task.WhenAll(allSalespeopleTask, partyListTask, pendingPageTask, salesListTask);
+
+            var allSalespeople = await allSalespeopleTask;
+            var partyList = await partyListTask;
+            var pendingPage = await pendingPageTask;
+            var salesList = await salesListTask;
+
+            var quickPending = await Task.Run(() =>
             {
-                ExistingSales.Add(s);
-            }
+                var quick = new List<Party>(12);
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var item in pendingPage.Items)
+                {
+                    if (!seen.Add(item.SaleItem.PartyId))
+                        continue;
+                    quick.Add(new Party
+                    {
+                        Id = item.SaleItem.PartyId,
+                        Name = item.SaleItem.PartyName
+                    });
+                    if (quick.Count >= 12)
+                        break;
+                }
+                return quick;
+            });
+
+            Salespeople.ReplaceRange(allSalespeople);
+            Parties.ReplaceRange(partyList);
+            QuickPendingParties.ReplaceRange(quickPending);
+            OnPropertyChanged(nameof(HasQuickPendingParties));
+            ExistingSales.ReplaceRange(salesList);
+
+            _loadedSalesVersion = _salesService.DataVersion;
+            _loadedUserKey = userKey;
+            _hasLoadedLookups = true;
 
             TrySelectPendingPartyByName();
         }
@@ -558,8 +602,8 @@ public sealed class DataEntryViewModel : BaseViewModel, IQueryAttributable
         DocPartyRuleCaption =
             $"{req.PartyParts.GroupDisplayName} · {req.Mode.ToDisplayLabel()} · {items.Count} bills ({pendingCount} pending PO/GRN)";
 
-        DocPartyBills.Clear();
-        RecentDocPartyBills.Clear();
+        var allRows = new List<DocPartyBillRow>(items.Count);
+        var recentRows = new List<DocPartyBillRow>(8);
         foreach (var item in items)
         {
             var s = item.SaleItem;
@@ -571,10 +615,13 @@ public sealed class DataEntryViewModel : BaseViewModel, IQueryAttributable
                 IsSelected: false,
                 IsCollected: item.IsCollected);
 
-            DocPartyBills.Add(row);
-            if (RecentDocPartyBills.Count < 8)
-                RecentDocPartyBills.Add(row);
+            allRows.Add(row);
+            if (recentRows.Count < 8)
+                recentRows.Add(row);
         }
+
+        DocPartyBills.ReplaceRange(allRows);
+        RecentDocPartyBills.ReplaceRange(recentRows);
 
         OnPropertyChanged(nameof(HasDocPartyBills));
         OnPropertyChanged(nameof(HasNoDocPartyBills));
@@ -679,13 +726,24 @@ public sealed class DataEntryViewModel : BaseViewModel, IQueryAttributable
                 return;
             }
 
+            var imgNote = await PersistStagedImagesAsync(
+                DocStagedImages,
+                s.BillRefNo,
+                s.BillDate,
+                BillRecordKind.Sale,
+                s.PartyId,
+                s.PartyName,
+                s.SalespersonId);
+
             var chosenParty = DocSelectedParty;
             await LoadLookupsAsync();
             if (chosenParty != null)
             {
                 DocSelectedParty = Parties.FirstOrDefault(p => p.Id.Equals(chosenParty.Id, StringComparison.OrdinalIgnoreCase)) ?? chosenParty;
             }
-            SuccessMessage = $"✓ {result.Message}";
+            SuccessMessage = string.IsNullOrWhiteSpace(imgNote)
+                ? $"✓ {result.Message}"
+                : $"✓ {result.Message} · {imgNote}";
         }
         catch (Exception ex)
         {
@@ -695,6 +753,95 @@ public sealed class DataEntryViewModel : BaseViewModel, IQueryAttributable
         {
             IsBusy = false;
         }
+    }
+
+    private async Task UploadDocImageOnlyAsync()
+    {
+        ClearMessages();
+        if (SelectedDocBill == null)
+        {
+            StatusErrorMessage = "Select a bill first.";
+            return;
+        }
+        if (DocStagedImages.Count == 0)
+        {
+            StatusErrorMessage = "Attach at least one compressed image first.";
+            return;
+        }
+
+        var s = SelectedDocBill.TrackingItem.SaleItem;
+        await UploadImageOnlyForSaleAsync(s, DocStagedImages);
+    }
+
+    private async Task UploadPaymentReceiptOnlyAsync()
+    {
+        ClearMessages();
+        if (PaymentSelectedSale == null)
+        {
+            StatusErrorMessage = "Select a bill first.";
+            return;
+        }
+        if (PaymentStagedImages.Count == 0)
+        {
+            StatusErrorMessage = "Attach at least one compressed receipt image first.";
+            return;
+        }
+
+        await UploadImageOnlyForSaleAsync(PaymentSelectedSale, PaymentStagedImages);
+    }
+
+    private async Task UploadImageOnlyForSaleAsync(Sale sale, ObservableCollection<StagedBillImage> staged)
+    {
+        IsBusy = true;
+        try
+        {
+            var note = await PersistStagedImagesAsync(
+                staged,
+                sale.BillRefNo,
+                sale.BillDate,
+                BillRecordKind.Sale,
+                sale.PartyId,
+                sale.PartyName,
+                sale.SalespersonId);
+
+            SuccessMessage = $"✓ Bill '{sale.BillRefNo}': {note}";
+        }
+        catch (Exception ex)
+        {
+            StatusErrorMessage = $"Image upload failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task<string?> PersistStagedImagesAsync(
+        ObservableCollection<StagedBillImage> staged,
+        string billRefNo,
+        DateTime billDate,
+        string recordKind,
+        string? partyId,
+        string? partyName,
+        string? salespersonId)
+    {
+        if (staged.Count == 0)
+            return null;
+
+        var res = await _salesService.SaveBillImagesAsync(
+            billRefNo,
+            billDate,
+            recordKind,
+            staged.ToList(),
+            partyId,
+            partyName,
+            salespersonId);
+
+        if (!res.Success)
+            throw new InvalidOperationException(res.ErrorMessage ?? "Failed saving compressed image.");
+
+        staged.Clear();
+        return res.Message;
     }
 
     private void ClearMessages()
@@ -790,8 +937,18 @@ public sealed class DataEntryViewModel : BaseViewModel, IQueryAttributable
             var result = await _salesService.AddSaleAsync(sale);
             if (result.Success)
             {
+                var imgNote = await PersistStagedImagesAsync(
+                    SaleStagedImages,
+                    sale.BillRefNo,
+                    sale.BillDate,
+                    BillRecordKind.Sale,
+                    sale.PartyId,
+                    sale.PartyName,
+                    sale.SalespersonId);
+
                 var paidNote = sale.PaymentStatus == PaymentStatus.Paid ? $" · {sale.PaymentStatusSummary}" : string.Empty;
-                SuccessMessage = $"✓ Sale '{sale.BillRefNo}' recorded successfully! ({CurrencyFormatter.Format(netSales)}{paidNote})";
+                var imgSuffix = string.IsNullOrWhiteSpace(imgNote) ? string.Empty : $" · {imgNote}";
+                SuccessMessage = $"✓ Sale '{sale.BillRefNo}' recorded successfully! ({CurrencyFormatter.Format(netSales)}{paidNote}){imgSuffix}";
                 // Reset form
                 SaleBillRefNo = string.Empty;
                 SaleNetSalesText = string.Empty;
@@ -839,15 +996,27 @@ public sealed class DataEntryViewModel : BaseViewModel, IQueryAttributable
         IsBusy = true;
         try
         {
+            var selectedSale = PaymentSelectedSale;
             var result = await _salesService.UpdateSalePaymentStatusAsync(
-                PaymentSelectedSale.BillRefNo,
+                selectedSale.BillRefNo,
                 PaymentSelectedStatus,
                 paymentAmount,
                 PaymentDate);
 
             if (result.Success)
             {
-                SuccessMessage = $"✓ Payment status for bill '{PaymentSelectedSale.BillRefNo}' updated to {PaymentSelectedStatus}!";
+                var imgNote = await PersistStagedImagesAsync(
+                    PaymentStagedImages,
+                    selectedSale.BillRefNo,
+                    selectedSale.BillDate,
+                    BillRecordKind.Sale,
+                    selectedSale.PartyId,
+                    selectedSale.PartyName,
+                    selectedSale.SalespersonId);
+
+                SuccessMessage = string.IsNullOrWhiteSpace(imgNote)
+                    ? $"✓ Payment status for bill '{selectedSale.BillRefNo}' updated to {PaymentSelectedStatus}!"
+                    : $"✓ Payment status for bill '{selectedSale.BillRefNo}' updated to {PaymentSelectedStatus} · {imgNote}";
                 await LoadLookupsAsync();
             }
             else
@@ -910,7 +1079,18 @@ public sealed class DataEntryViewModel : BaseViewModel, IQueryAttributable
             var result = await _salesService.AddReturnAsync(ret);
             if (result.Success)
             {
-                SuccessMessage = $"✓ Return for bill '{ret.BillRefNo}' recorded successfully! ({CurrencyFormatter.Format(ret.NetSales)})";
+                var imgNote = await PersistStagedImagesAsync(
+                    ReturnStagedImages,
+                    ret.BillRefNo,
+                    ret.BillDate,
+                    BillRecordKind.Return,
+                    ret.PartyId,
+                    ret.PartyName,
+                    ret.SalespersonId);
+
+                SuccessMessage = string.IsNullOrWhiteSpace(imgNote)
+                    ? $"✓ Return for bill '{ret.BillRefNo}' recorded successfully! ({CurrencyFormatter.Format(ret.NetSales)})"
+                    : $"✓ Return for bill '{ret.BillRefNo}' recorded successfully! ({CurrencyFormatter.Format(ret.NetSales)}) · {imgNote}";
                 ReturnBillRefNo = string.Empty;
                 ReturnNetSalesText = string.Empty;
                 await LoadLookupsAsync();
@@ -973,7 +1153,18 @@ public sealed class DataEntryViewModel : BaseViewModel, IQueryAttributable
             var result = await _salesService.AddAmendmentAsync(amendment);
             if (result.Success)
             {
-                SuccessMessage = $"✓ Amendment for bill '{amendment.BillRefNo}' recorded successfully!";
+                var imgNote = await PersistStagedImagesAsync(
+                    AmendmentStagedImages,
+                    amendment.BillRefNo,
+                    amendment.BillDate,
+                    BillRecordKind.Amendment,
+                    amendment.PartyId,
+                    amendment.PartyName,
+                    salespersonId: null);
+
+                SuccessMessage = string.IsNullOrWhiteSpace(imgNote)
+                    ? $"✓ Amendment for bill '{amendment.BillRefNo}' recorded successfully!"
+                    : $"✓ Amendment for bill '{amendment.BillRefNo}' recorded successfully! · {imgNote}";
                 AmendmentBillRefNo = string.Empty;
                 AmendmentNetSalesText = string.Empty;
                 AmendmentText = string.Empty;
@@ -1020,6 +1211,12 @@ public sealed class DataEntryViewModel : BaseViewModel, IQueryAttributable
         }
 
         var id = SalesmanId.Trim().ToUpperInvariant();
+        if (!IdGenerator.IsValidSalespersonId(id))
+        {
+            StatusErrorMessage = "Salesman ID must start with 'SMN' followed by numbers (e.g. SMN00008).";
+            return;
+        }
+
         var existing = _aliasService.GetSalespersonById(id);
         if (existing != null)
         {

@@ -91,6 +91,6 @@ namespace LedgerAndroid.Src.Services
         }
 
         public Task<OperationResult> SendVerificationCodeAsync(string toEmail, string recipientName, string code, CancellationToken ct = default)
-            => SmtpVerificationSender.SendVerificationCodeAsync(toEmail, recipientName, code, ct);
+            => Task.FromResult(OperationResult.Fail("Central Hub is not configured. Connect Central Hub in Settings to send verification codes."));
     }
 }

@@ -3,6 +3,7 @@ using System.Windows.Input;
 using LedgerAndroid.Src.Models;
 using LedgerAndroid.Src.Services;
 using LedgerAndroid.Src.Utility;
+using LedgerAndroid.Src.Views;
 
 namespace LedgerAndroid.Src.ViewModels;
 
@@ -20,6 +21,14 @@ public sealed class AnalyticsViewModel : BaseViewModel, IQueryAttributable
     private readonly ISessionService _sessionService;
     private readonly IAliasService _aliasService;
     private readonly IReportExportService _reportExport;
+    private readonly IDashboardPreloadService? _preloadService;
+
+    private long _loadedDataVersion = -1;
+    private string? _loadedScopedSalespersonId;
+    private Src.Utility.FilterMode _loadedPeriodMode;
+    private DateTime? _loadedRangeFrom;
+    private DateTime? _loadedRangeTo;
+    private bool _loadedCustomApplied;
 
     private Salesperson? _viewedSalesperson;
     private string? _scopedSalespersonId;
@@ -49,7 +58,7 @@ public sealed class AnalyticsViewModel : BaseViewModel, IQueryAttributable
     public event Action? ScrollToTransactionsRequested;
     public event Action? SalespersonCardsReloaded;
 
-    public ObservableCollection<SalespersonSummaryCard> SalespersonCards { get; } = new();
+    public ObservableRangeCollection<SalespersonSummaryCard> SalespersonCards { get; } = new();
     public PeriodSelector Period { get; } = new();
     public TransactionsList Transactions { get; }
 
@@ -180,12 +189,14 @@ public sealed class AnalyticsViewModel : BaseViewModel, IQueryAttributable
         ISalesService salesService,
         ISessionService sessionService,
         IAliasService aliasService,
-        IReportExportService reportExport)
+        IReportExportService reportExport,
+        IDashboardPreloadService? preloadService = null)
     {
         _salesService = salesService;
         _sessionService = sessionService;
         _aliasService = aliasService;
         _reportExport = reportExport;
+        _preloadService = preloadService;
 
         ManualRefreshCommand = new Command(async () => await RefreshDataAsync());
         ExportAnalyticsCommand = new Command(async () => await ExportAnalyticsAsync());
@@ -215,9 +226,8 @@ public sealed class AnalyticsViewModel : BaseViewModel, IQueryAttributable
         _ = LoadDataAsync();
     }
 
-    public async Task LoadDataAsync()
+    public async Task LoadDataAsync(bool forceReload = false)
     {
-        IsBusy = true;
         ErrorMessage = null;
 
         try
@@ -246,7 +256,59 @@ public sealed class AnalyticsViewModel : BaseViewModel, IQueryAttributable
                 HeaderSubtitle = "Sales, Returns, Amendments & GRN / Payment Status (2nd Priority)";
             }
 
-            var availableMonths = await _salesService.GetAvailableMonthsAsync(_scopedSalespersonId);
+            var (from, to) = Period.Range;
+            var currentVersion = _salesService.DataVersion;
+            if (!forceReload &&
+                _loadedDataVersion == currentVersion &&
+                string.Equals(_loadedScopedSalespersonId, _scopedSalespersonId, StringComparison.OrdinalIgnoreCase) &&
+                _loadedPeriodMode == Period.Mode &&
+                _loadedRangeFrom == from &&
+                _loadedRangeTo == to &&
+                _loadedCustomApplied == Period.HasCustomApplied)
+            {
+                IsInitialLoading = false;
+                return;
+            }
+
+            IsBusy = true;
+
+            if (!forceReload &&
+                _viewedSalesperson == null &&
+                session != null &&
+                _preloadService != null &&
+                _preloadService.TryConsumeAnalytics(session.Username, session.Role, _scopedSalespersonId, Period, currentVersion, out var preloaded) &&
+                preloaded != null)
+            {
+                Period.SetAvailableMonths(preloaded.AvailableMonths);
+                var a = preloaded.Analytics;
+                _totalSalesCount = a.SalesTotals.BillCount;
+                _totalSalesAmount = a.SalesTotals.NetSalesSum;
+                _totalReturnsCount = a.ReturnsTotals.BillCount;
+                _totalReturnsAmount = a.ReturnsTotals.NetSalesSum;
+                _totalAmendmentsCount = a.AmendmentsTotals.BillCount;
+                _totalAmendmentsAmount = a.AmendmentsTotals.NetSalesSum;
+                _paidBillsCount = a.PaymentTotals.PaidCount;
+                _paidBillsAmount = a.PaymentTotals.PaidAmount;
+                _notReceivedBillsCount = a.PaymentTotals.NotReceivedCount;
+                _notReceivedBillsAmount = a.PaymentTotals.NotReceivedAmount;
+
+                if (IsAdminCompanyView)
+                    SalespersonCards.ReplaceRange(preloaded.SalespersonSummaries);
+                else
+                    SalespersonCards.Clear();
+
+                IsCustomNoData = false;
+                CustomEmptyTitle = "No data";
+                CustomEmptySubtitle = "No sales, returns, or amendments found in the selected custom date range.";
+
+                RefreshSummaryDisplayProperties();
+                Transactions.ApplyPreloadedFirstPage(a.SalesAndReturnsPage1, a.CombinedSalesAndReturnsTotals);
+                SalespersonCardsReloaded?.Invoke();
+                RecordLoadedState(currentVersion, _scopedSalespersonId, from, to);
+                return;
+            }
+
+            var availableMonths = await Task.Run(() => _salesService.GetAvailableMonthsAsync(_scopedSalespersonId));
             Period.SetAvailableMonths(availableMonths);
 
             if (Period.IsCustomMode && !Period.HasCustomApplied)
@@ -268,10 +330,11 @@ public sealed class AnalyticsViewModel : BaseViewModel, IQueryAttributable
                 RefreshSummaryDisplayProperties();
                 await Transactions.ReloadAsync();
                 SalespersonCardsReloaded?.Invoke();
+                RecordLoadedState(currentVersion, _scopedSalespersonId, from, to);
                 return;
             }
 
-            var (from, to) = Period.Range;
+            (from, to) = Period.Range;
             var salesFilter = new SalesFilter
             {
                 SalespersonId = _scopedSalespersonId,
@@ -291,10 +354,20 @@ public sealed class AnalyticsViewModel : BaseViewModel, IQueryAttributable
                 DateTo = to
             };
 
-            var salesTotals = await _salesService.GetSalesTotalsAsync(salesFilter);
-            var returnTotals = await _salesService.GetReturnsTotalsAsync(returnFilter);
-            var amendmentTotals = await _salesService.GetAmendmentsTotalsAsync(amendmentFilter);
-            var paymentTotals = await _salesService.GetPaymentTotalsAsync(salesFilter);
+            var salesTotalsTask = Task.Run(() => _salesService.GetSalesTotalsAsync(salesFilter));
+            var returnTotalsTask = Task.Run(() => _salesService.GetReturnsTotalsAsync(returnFilter));
+            var amendmentTotalsTask = Task.Run(() => _salesService.GetAmendmentsTotalsAsync(amendmentFilter));
+            var paymentTotalsTask = Task.Run(() => _salesService.GetPaymentTotalsAsync(salesFilter));
+            var summariesTask = IsAdminCompanyView
+                ? Task.Run(() => _salesService.GetSalespersonSummariesAsync(salesFilter))
+                : Task.FromResult<IReadOnlyList<SalespersonSummaryCard>>(Array.Empty<SalespersonSummaryCard>());
+
+            await Task.WhenAll(salesTotalsTask, returnTotalsTask, amendmentTotalsTask, paymentTotalsTask, summariesTask);
+
+            var salesTotals = await salesTotalsTask;
+            var returnTotals = await returnTotalsTask;
+            var amendmentTotals = await amendmentTotalsTask;
+            var paymentTotals = await paymentTotalsTask;
 
             _totalSalesCount = salesTotals.BillCount;
             _totalSalesAmount = salesTotals.NetSalesSum;
@@ -307,17 +380,17 @@ public sealed class AnalyticsViewModel : BaseViewModel, IQueryAttributable
             _notReceivedBillsCount = paymentTotals.NotReceivedCount;
             _notReceivedBillsAmount = paymentTotals.NotReceivedAmount;
 
-            SalespersonCards.Clear();
             if (IsAdminCompanyView)
             {
-                var summaries = await _salesService.GetSalespersonSummariesAsync(salesFilter);
-                foreach (var card in summaries)
-                {
-                    if (Period.IsCustomMode && card.BillCount == 0 && card.ReturnsCount == 0)
-                        continue;
-
-                    SalespersonCards.Add(card);
-                }
+                var summaries = await summariesTask;
+                var cardsToShow = Period.IsCustomMode
+                    ? summaries.Where(c => c.BillCount != 0 || c.ReturnsCount != 0).ToList()
+                    : summaries;
+                SalespersonCards.ReplaceRange(cardsToShow);
+            }
+            else
+            {
+                SalespersonCards.Clear();
             }
 
             IsCustomNoData = Period.IsCustomMode && _totalSalesCount == 0 && _totalReturnsCount == 0 && _totalAmendmentsCount == 0;
@@ -327,6 +400,7 @@ public sealed class AnalyticsViewModel : BaseViewModel, IQueryAttributable
             RefreshSummaryDisplayProperties();
             await Transactions.ReloadAsync();
             SalespersonCardsReloaded?.Invoke();
+            RecordLoadedState(_salesService.DataVersion, _scopedSalespersonId, from, to);
         }
         catch (Exception ex)
         {
@@ -340,15 +414,27 @@ public sealed class AnalyticsViewModel : BaseViewModel, IQueryAttributable
         }
     }
 
+    private void RecordLoadedState(long version, string? scopedSpId, DateTime? from, DateTime? to)
+    {
+        _loadedDataVersion = version;
+        _loadedScopedSalespersonId = scopedSpId;
+        _loadedPeriodMode = Period.Mode;
+        _loadedRangeFrom = from;
+        _loadedRangeTo = to;
+        _loadedCustomApplied = Period.HasCustomApplied;
+    }
+
     private async Task RefreshDataAsync()
     {
         IsBusy = true;
         ErrorMessage = null;
         try
         {
+            _preloadService?.Invalidate();
+            _loadedDataVersion = -1;
             var result = await _salesService.RefreshAsync();
             if (result.Success)
-                await LoadDataAsync();
+                await LoadDataAsync(forceReload: true);
             else
                 ErrorMessage = result.ErrorMessage;
         }
@@ -396,28 +482,30 @@ public sealed class AnalyticsViewModel : BaseViewModel, IQueryAttributable
         if (IsBusy)
             return;
 
-        IsBusy = true;
         ErrorMessage = null;
         ExportMessage = null;
         ExportedFilePath = null;
 
         try
         {
-            var result = await _reportExport.ExportAnalyticsReportAsync(
-                HeaderTitle,
-                Period.Description,
-                NetSalesAmount,
-                _totalSalesAmount,
-                _totalSalesCount,
-                _totalReturnsAmount,
-                _totalReturnsCount,
-                _totalAmendmentsAmount,
-                _totalAmendmentsCount,
-                _paidBillsAmount,
-                _paidBillsCount,
-                _notReceivedBillsAmount,
-                _notReceivedBillsCount,
-                SalespersonCards.ToList());
+            var (from, to) = Period.Range;
+            var bounds = await _salesService.GetLedgerDateBoundsAsync(_scopedSalespersonId);
+            var options = await ExportReportModalPage.PromptAsync(
+                from,
+                to,
+                bounds,
+                _viewedSalesperson?.DisplayWithId);
+
+            if (options == null)
+                return;
+
+            IsBusy = true;
+            var result = await ExportReportModalPage.ExecuteExportAsync(
+                _salesService,
+                _reportExport,
+                options,
+                _scopedSalespersonId,
+                _viewedSalesperson?.DisplayWithId);
 
             if (!result.Success)
             {
@@ -435,7 +523,7 @@ public sealed class AnalyticsViewModel : BaseViewModel, IQueryAttributable
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"Failed to export analytics report: {ex.Message}";
+            ErrorMessage = $"Failed to export Excel report: {ex.Message}";
             Logger.Error("ExportAnalyticsAsync failed", ex);
         }
         finally

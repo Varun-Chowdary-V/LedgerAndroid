@@ -10,22 +10,19 @@ public sealed class WorkbookValidator : IWorkbookValidator
     {
         var result = new ValidationResult { IsValid = true };
 
-        // Check required sheets exist (Sales History option disabled)
-        var requiredSheets = new[] { Constants.SalesSheetName, /* Constants.SalesHistorySheetName, */ Constants.ReturnSheetName, Constants.AmendmentSheetName };
-
         if (allowPartialDailySheets)
         {
             if (workbook.Sales.Count == 0 && workbook.Returns.Count == 0 && workbook.Amendments.Count == 0)
             {
                 result.IsValid = false;
-                result.ErrorMessage = "Workbook must contain at least one row in Sales, RETURN, or Amindment sheets.";
+                result.ErrorMessage = "Workbook must contain at least one row in Sales (Sale*), Return (Return*), or Amendment (Amindment*/Amendment*) sheets.";
                 return result;
             }
         }
         else if (workbook.Sales.Count == 0 /* && workbook.SalesHistory.Count == 0 */)
         {
             result.IsValid = false;
-            result.ErrorMessage = "Workbook must contain data in the Sales sheet";
+            result.ErrorMessage = "Workbook must contain data in a Sales (Sale*) sheet";
             return result;
         }
 

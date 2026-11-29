@@ -76,11 +76,13 @@ public static class MauiProgram
             s.GetRequiredService<IAliasService>().GetAllSalespeople(),
             s.GetRequiredService<ICloudHubService>()));
         builder.Services.AddSingleton<ISessionService, SessionServiceImpl>();
-        builder.Services.AddSingleton<IDeviceLockService, DeviceLockService>();
         builder.Services.AddSingleton<IReportExportService, ReportExportService>();
+        builder.Services.AddSingleton<IDashboardPreloadService, DashboardPreloadService>();
 
         builder.Services.AddTransient<MainPage>();
 
+        builder.Services.AddTransient<WelcomeViewModel>();
+        builder.Services.AddTransient<WelcomePage>();
         builder.Services.AddTransient<LoginViewModel>();
         builder.Services.AddTransient<LoginPage>();
         builder.Services.AddTransient<AdminDashboardViewModel>();

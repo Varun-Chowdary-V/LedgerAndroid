@@ -10,7 +10,27 @@ using System.Text.RegularExpressions;
 public static class IdGenerator
 {
     private static readonly Regex TrailingCalculationRegex = new(@"\s*\([0-9\.\+\-\=\*\/\s]+\)\s*$", RegexOptions.Compiled);
-    private static readonly Regex SalespersonIdRegex = new(@"(SMN\d+|SMM\w+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex SalespersonIdRegex = new(@"\bSMN[A-Z0-9]*\d[A-Z0-9]*\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex StrictSalespersonIdRegex = new(@"^SMN[A-Z0-9]*\d[A-Z0-9]*$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    /// <summary>Returns true when a salesman ID starts with "SMN" followed by digits/alphanumeric code (never dummy numeric IDs).</summary>
+    public static bool IsValidSalespersonId(string? salespersonId)
+    {
+        if (string.IsNullOrWhiteSpace(salespersonId))
+            return false;
+
+        return StrictSalespersonIdRegex.IsMatch(salespersonId.Trim());
+    }
+
+    /// <summary>Returns the trimmed uppercase SMN ID if valid; otherwise empty string.</summary>
+    public static string NormalizeSalespersonId(string? salespersonId)
+    {
+        if (string.IsNullOrWhiteSpace(salespersonId))
+            return string.Empty;
+
+        var normalized = salespersonId.Trim().ToUpperInvariant();
+        return StrictSalespersonIdRegex.IsMatch(normalized) ? normalized : string.Empty;
+    }
 
     /// <summary>Cleans a party name by removing trailing arithmetic expressions commonly found in Excel cells.</summary>
     public static string CleanPartyName(string? rawName)

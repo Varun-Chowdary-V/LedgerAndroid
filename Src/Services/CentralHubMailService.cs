@@ -4,7 +4,7 @@ namespace LedgerAndroid.Src.Services;
 
 /// <summary>
 /// Unified IMailService backed by the centralized Google Drive + Apps Script Hub when configured,
-/// falling back cleanly to local uploaded/bundled Excel assets and optional SMTP verification emails.
+/// falling back cleanly to local uploaded/bundled Excel assets.
 /// </summary>
 public sealed class CentralHubMailService : IMailService
 {
@@ -55,6 +55,7 @@ public sealed class CentralHubMailService : IMailService
         if (_cloudHub.IsConfigured)
             return _cloudHub.SendVerificationCodeAsync(toEmail, recipientName, code, ct);
 
-        return SmtpVerificationSender.SendVerificationCodeAsync(toEmail, recipientName, code, ct);
+        return Task.FromResult(OperationResult.Fail(
+            "Central Hub is not configured. Ask an Admin to connect Central Hub in Settings to send verification codes."));
     }
 }

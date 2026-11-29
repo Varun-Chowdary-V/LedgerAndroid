@@ -7,33 +7,25 @@ namespace LedgerAndroid.Src.ViewModels;
 public sealed class SettingsViewModel : BaseViewModel
 {
     public const string Route = "SettingsPage";
-    public const string ThemePreferenceKey = "app_theme";
 
     private readonly ISessionService _sessionService;
     private readonly IAuthService _authService;
-    private readonly IDeviceLockService _deviceLockService;
     private readonly ICloudHubService _cloudHub;
     private readonly ISalesService _salesService;
     private readonly IReportExportService _reportExport;
 
-    private AppTheme _selectedTheme;
+    private bool _hasLoaded;
+    private long _loadedSalesVersion = -1;
+    private long _loadedAuthVersion = -1;
+    private string _loadedUserKey = string.Empty;
+    private bool _loadedCloudConfigured;
     private bool _isAdmin;
     private string? _actingUsername;
-    private bool _isInitializing;
-    private bool _isPhoneLockEnabled;
-    private bool _isDeviceLockAvailable;
-    private bool _isSavePasswordEnabled;
-    private string _signedInLabel = string.Empty;
     private string _cloudHubUrl = string.Empty;
     private string _cloudHubApiKey = string.Empty;
     private bool _hasSavedCloudHubKey;
     private bool _isCloudHubConnected;
     private string _cloudHubStatusBadge = "Local device mode (Central Hub not configured)";
-    private string _smtpHost = SmtpVerificationSender.DefaultHost;
-    private string _smtpPortText = SmtpVerificationSender.DefaultPort.ToString();
-    private string _smtpSenderEmail = string.Empty;
-    private string _smtpAppPassword = string.Empty;
-    private bool _hasSavedSmtpPassword;
     private string _retentionMonthsText = DataRetentionPolicy.DefaultRetentionMonths.ToString();
     private DataRetentionAction _retentionAction = DataRetentionAction.Compress;
     private bool _removeDuplicatesOnMerge = true;
@@ -42,47 +34,17 @@ public sealed class SettingsViewModel : BaseViewModel
     private string? _successMessage;
     private string? _statusErrorMessage;
 
-    public bool IsSystemTheme => _selectedTheme == AppTheme.Unspecified;
-    public bool IsLightTheme => _selectedTheme == AppTheme.Light;
-    public bool IsDarkTheme => _selectedTheme == AppTheme.Dark;
-
     public bool IsAdmin
     {
         get => _isAdmin;
-        private set => SetProperty(ref _isAdmin, value);
-    }
-
-    public bool IsDeviceLockAvailable
-    {
-        get => _isDeviceLockAvailable;
-        private set => SetProperty(ref _isDeviceLockAvailable, value);
-    }
-
-    public bool IsPhoneLockEnabled
-    {
-        get => _isPhoneLockEnabled;
-        set
+        private set
         {
-            if (SetProperty(ref _isPhoneLockEnabled, value) && !_isInitializing)
-                _ = HandlePhoneLockToggleAsync(value);
+            if (SetProperty(ref _isAdmin, value))
+                OnPropertyChanged(nameof(IsNotAdmin));
         }
     }
 
-    public bool IsSavePasswordEnabled
-    {
-        get => _isSavePasswordEnabled;
-        set
-        {
-            if (SetProperty(ref _isSavePasswordEnabled, value) && !_isInitializing)
-                _ = HandleSavePasswordToggleAsync(value);
-        }
-    }
-
-    public string SignedInLabel
-    {
-        get => _signedInLabel;
-        private set => SetProperty(ref _signedInLabel, value);
-    }
+    public bool IsNotAdmin => !IsAdmin;
 
     public string? SuccessMessage
     {
@@ -95,34 +57,6 @@ public sealed class SettingsViewModel : BaseViewModel
         get => _statusErrorMessage;
         private set => SetProperty(ref _statusErrorMessage, value);
     }
-
-    public string SmtpHost
-    {
-        get => _smtpHost;
-        set => SetProperty(ref _smtpHost, value);
-    }
-
-    public string SmtpPortText
-    {
-        get => _smtpPortText;
-        set => SetProperty(ref _smtpPortText, value);
-    }
-
-    public string SmtpSenderEmail
-    {
-        get => _smtpSenderEmail;
-        set => SetProperty(ref _smtpSenderEmail, value);
-    }
-
-    public string SmtpAppPassword
-    {
-        get => _smtpAppPassword;
-        set => SetProperty(ref _smtpAppPassword, value);
-    }
-
-    public string SmtpPasswordPlaceholder => _hasSavedSmtpPassword
-        ? "Saved app password hidden (type new to replace)"
-        : "Enter email app password";
 
     public string CloudHubUrl
     {
@@ -223,15 +157,9 @@ public sealed class SettingsViewModel : BaseViewModel
 
     public bool HasExportedArchiveFile => !string.IsNullOrWhiteSpace(_exportedArchivePath) && File.Exists(_exportedArchivePath);
 
-    public ICommand SetThemeCommand { get; }
-    public ICommand OpenProfileCommand { get; }
-    public ICommand OpenResetPasswordCommand { get; }
-    public ICommand OpenManageAccountsCommand { get; }
-    public ICommand ClearSavedCredentialsCommand { get; }
     public ICommand SaveAndTestCloudHubCommand { get; }
     public ICommand SyncCloudHubCommand { get; }
     public ICommand ClearCloudHubCommand { get; }
-    public ICommand SaveSmtpSettingsCommand { get; }
     public ICommand SetRetentionMonthsCommand { get; }
     public ICommand SetRetentionActionCommand { get; }
     public ICommand SaveRetentionPolicyCommand { get; }
@@ -239,33 +167,23 @@ public sealed class SettingsViewModel : BaseViewModel
     public ICommand ExportCompressedArchiveCommand { get; }
     public ICommand OpenExportedArchiveCommand { get; }
     public ICommand DeleteCompressedArchiveCommand { get; }
-    public ICommand SignOutCommand { get; }
 
     public SettingsViewModel(
         ISessionService sessionService,
         IAuthService authService,
-        IDeviceLockService deviceLockService,
         ICloudHubService cloudHub,
         ISalesService salesService,
         IReportExportService reportExport)
     {
         _sessionService = sessionService;
         _authService = authService;
-        _deviceLockService = deviceLockService;
         _cloudHub = cloudHub;
         _salesService = salesService;
         _reportExport = reportExport;
-        _selectedTheme = LoadSavedTheme();
 
-        SetThemeCommand = new Command<string>(ApplyTheme);
-        OpenProfileCommand = new Command(async () => await Shell.Current.GoToAsync(ProfileViewModel.Route));
-        OpenResetPasswordCommand = new Command(async () => await Shell.Current.GoToAsync(ResetPasswordViewModel.Route));
-        OpenManageAccountsCommand = new Command(async () => await Shell.Current.GoToAsync(ManageAccountsViewModel.Route));
-        ClearSavedCredentialsCommand = new Command(async () => await ClearSavedCredentialsAsync());
         SaveAndTestCloudHubCommand = new Command(async () => await SaveAndTestCloudHubAsync());
         SyncCloudHubCommand = new Command(async () => await SyncCloudHubAsync());
         ClearCloudHubCommand = new Command(async () => await ClearCloudHubAsync());
-        SaveSmtpSettingsCommand = new Command(async () => await SaveSmtpSettingsAsync());
         SetRetentionMonthsCommand = new Command<string>(m => RetentionMonthsText = string.IsNullOrWhiteSpace(m) ? "1" : m);
         SetRetentionActionCommand = new Command<string>(a =>
         {
@@ -281,34 +199,53 @@ public sealed class SettingsViewModel : BaseViewModel
         ExportCompressedArchiveCommand = new Command(async () => await ExportCompressedArchiveAsync());
         OpenExportedArchiveCommand = new Command(async () => await OpenExportedArchiveAsync());
         DeleteCompressedArchiveCommand = new Command(async () => await DeleteCompressedArchiveAsync());
-        SignOutCommand = new Command(async () => await SignOutAsync());
     }
 
-    public async Task LoadAsync()
+    public async Task LoadAsync(bool forceReload = false)
     {
-        _isInitializing = true;
-        IsBusy = true;
         SuccessMessage = null;
         StatusErrorMessage = null;
 
         try
         {
-            IsDeviceLockAvailable = await _deviceLockService.IsDeviceLockAvailableAsync();
-            IsPhoneLockEnabled = _deviceLockService.IsPhoneLockEnabled && IsDeviceLockAvailable;
-            IsSavePasswordEnabled = _sessionService.IsSavePasswordEnabled;
-
             var session = await _sessionService.RestoreSessionAsync();
+            User? stored = null;
             if (session != null)
             {
-                var stored = await _authService.GetUserAsync(session.Username) ?? session;
+                stored = await _authService.GetUserAsync(session.Username) ?? session;
                 _actingUsername = stored.Username;
                 IsAdmin = stored.Role == Role.Admin;
-                SignedInLabel = $"{stored.DisplayName} (@{stored.Username}) · {stored.RoleDisplay}";
+            }
+            else
+            {
+                _actingUsername = null;
+                IsAdmin = false;
             }
 
+            var userKey = stored?.Username?.Trim() ?? string.Empty;
+            var salesVersion = _salesService.DataVersion;
+            var authVersion = _authService.DataVersion;
+            var cloudConfigured = _cloudHub.IsConfigured;
+
+            if (!forceReload &&
+                _hasLoaded &&
+                _loadedSalesVersion == salesVersion &&
+                _loadedAuthVersion == authVersion &&
+                _loadedCloudConfigured == cloudConfigured &&
+                string.Equals(_loadedUserKey, userKey, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            IsBusy = true;
             if (IsAdmin)
             {
-                var hubConfig = await _cloudHub.LoadConfigAsync();
+                var hubConfigTask = _cloudHub.LoadConfigAsync();
+                var policyTask = _salesService.GetRetentionPolicyAsync();
+                var archiveTask = RefreshArchiveSummaryAsync();
+                await Task.WhenAll(hubConfigTask, policyTask, archiveTask);
+
+                var hubConfig = await hubConfigTask;
                 CloudHubUrl = hubConfig.HubUrl;
                 CloudHubApiKey = string.Empty;
                 _hasSavedCloudHubKey = hubConfig.HasSavedApiKey;
@@ -318,30 +255,23 @@ public sealed class SettingsViewModel : BaseViewModel
                     : "Local device mode (Central Hub not configured)";
                 OnPropertyChanged(nameof(CloudHubKeyPlaceholder));
 
-                var (host, port, senderEmail, hasSavedPassword) = await SmtpVerificationSender.LoadConfigAsync();
-                SmtpHost = host;
-                SmtpPortText = port.ToString();
-                SmtpSenderEmail = senderEmail;
-                SmtpAppPassword = string.Empty;
-                _hasSavedSmtpPassword = hasSavedPassword;
-                OnPropertyChanged(nameof(SmtpPasswordPlaceholder));
-
-                var policy = await _salesService.GetRetentionPolicyAsync();
+                var policy = await policyTask;
                 RetentionMonthsText = policy.GetEffectiveMonths().ToString();
                 _retentionAction = policy.Action;
                 RemoveDuplicatesOnMerge = policy.RemoveDuplicatesOnMerge;
                 OnPropertyChanged(nameof(IsCompressAction));
                 OnPropertyChanged(nameof(IsDeleteAction));
                 OnPropertyChanged(nameof(RetentionPreviewCaption));
-
-                await RefreshArchiveSummaryAsync();
             }
 
-            RefreshThemeFlags();
+            _loadedSalesVersion = _salesService.DataVersion;
+            _loadedAuthVersion = _authService.DataVersion;
+            _loadedCloudConfigured = _cloudHub.IsConfigured;
+            _loadedUserKey = userKey;
+            _hasLoaded = true;
         }
         finally
         {
-            _isInitializing = false;
             IsBusy = false;
         }
     }
@@ -480,49 +410,6 @@ public sealed class SettingsViewModel : BaseViewModel
         }
     }
 
-    private async Task SaveSmtpSettingsAsync()
-    {
-        SuccessMessage = null;
-        StatusErrorMessage = null;
-
-        if (!IsAdmin)
-        {
-            StatusErrorMessage = "Only an Admin can update verification email settings.";
-            return;
-        }
-
-        if (!int.TryParse(SmtpPortText?.Trim(), out var port) || port <= 0 || port > 65535)
-        {
-            StatusErrorMessage = "Enter a valid SMTP port (e.g. 587 or 465).";
-            return;
-        }
-
-        IsBusy = true;
-        try
-        {
-            await SmtpVerificationSender.SaveConfigAsync(
-                SmtpHost,
-                port,
-                SmtpSenderEmail,
-                string.IsNullOrEmpty(SmtpAppPassword) ? null : SmtpAppPassword);
-
-            if (!string.IsNullOrEmpty(SmtpAppPassword))
-                _hasSavedSmtpPassword = true;
-
-            SmtpAppPassword = string.Empty;
-            OnPropertyChanged(nameof(SmtpPasswordPlaceholder));
-            SuccessMessage = "Verification email (SMTP) settings saved.";
-        }
-        catch (Exception ex)
-        {
-            StatusErrorMessage = $"Failed to save email settings: {ex.Message}";
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
-
     private async Task SaveRetentionPolicyAsync(bool runCleanupNow)
     {
         SuccessMessage = null;
@@ -650,150 +537,5 @@ public sealed class SettingsViewModel : BaseViewModel
         _archiveSummary = await _salesService.GetRetentionArchiveSummaryAsync();
         OnPropertyChanged(nameof(HasCompressedArchive));
         OnPropertyChanged(nameof(ArchiveStatusCaption));
-    }
-
-    private async Task HandlePhoneLockToggleAsync(bool enabled)
-    {
-        SuccessMessage = null;
-        StatusErrorMessage = null;
-        IsBusy = true;
-
-        try
-        {
-            if (!enabled)
-            {
-                _deviceLockService.IsPhoneLockEnabled = false;
-                SuccessMessage = "Phone lock authentication disabled.";
-                return;
-            }
-
-            var available = await _deviceLockService.IsDeviceLockAvailableAsync();
-            if (!available)
-            {
-                _isInitializing = true;
-                IsPhoneLockEnabled = false;
-                _isInitializing = false;
-                StatusErrorMessage = "No phone PIN, pattern, or biometric lock is configured on this device.";
-                return;
-            }
-
-            var auth = await _deviceLockService.AuthenticateAsync(
-                "Enable Phone Lock",
-                "Verify your device lock to protect app access");
-
-            if (auth.Success)
-            {
-                _deviceLockService.IsPhoneLockEnabled = true;
-                SuccessMessage = "Phone lock authentication enabled.";
-            }
-            else
-            {
-                _isInitializing = true;
-                IsPhoneLockEnabled = false;
-                _isInitializing = false;
-                StatusErrorMessage = auth.ErrorMessage;
-            }
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
-
-    private async Task HandleSavePasswordToggleAsync(bool enabled)
-    {
-        SuccessMessage = null;
-        StatusErrorMessage = null;
-        IsBusy = true;
-
-        try
-        {
-            if (!enabled)
-            {
-                await _sessionService.ClearSavedCredentialsAsync();
-                SuccessMessage = "Saved password removed from device storage.";
-            }
-            else
-            {
-                Preferences.Default.Set("save_password_enabled", true);
-                SuccessMessage = "Password saving enabled for next sign in.";
-            }
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
-
-    private async Task ClearSavedCredentialsAsync()
-    {
-        IsBusy = true;
-        try
-        {
-            await _sessionService.ClearSavedCredentialsAsync();
-            _isInitializing = true;
-            IsSavePasswordEnabled = false;
-            _isInitializing = false;
-            StatusErrorMessage = null;
-            SuccessMessage = "Saved credentials cleared.";
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
-
-    public static AppTheme LoadSavedTheme()
-    {
-        var raw = Preferences.Default.Get(ThemePreferenceKey, 0);
-        return raw switch
-        {
-            1 => AppTheme.Light,
-            2 => AppTheme.Dark,
-            _ => AppTheme.Unspecified
-        };
-    }
-
-    public static void ApplySavedThemeOnStartup()
-    {
-        if (Application.Current != null)
-            Application.Current.UserAppTheme = LoadSavedTheme();
-    }
-
-    private void ApplyTheme(string? mode)
-    {
-        var target = mode switch
-        {
-            "Light" => AppTheme.Light,
-            "Dark" => AppTheme.Dark,
-            _ => AppTheme.Unspecified
-        };
-
-        _selectedTheme = target;
-        Preferences.Default.Set(ThemePreferenceKey, target switch
-        {
-            AppTheme.Light => 1,
-            AppTheme.Dark => 2,
-            _ => 0
-        });
-
-        if (Application.Current != null)
-            Application.Current.UserAppTheme = target;
-
-        RefreshThemeFlags();
-    }
-
-    private void RefreshThemeFlags()
-    {
-        OnPropertyChanged(nameof(IsSystemTheme));
-        OnPropertyChanged(nameof(IsLightTheme));
-        OnPropertyChanged(nameof(IsDarkTheme));
-    }
-
-    private async Task SignOutAsync()
-    {
-        await _sessionService.ClearSessionAsync();
-        await Shell.Current.GoToAsync("//LoginPage");
-        (Shell.Current as AppShell)?.ApplyRole(null);
     }
 }

@@ -7,9 +7,13 @@
              x:DataType="viewmodels:UploadExcelViewModel"
              Title="Upload Excel">
 
-    <ScrollView>
-        <VerticalStackLayout x:Name="RootLayout" Padding="16" Spacing="14" MaximumWidthRequest="880" HorizontalOptions="Fill">
-
+    <Grid x:Name="RootGrid" RowDefinitions="Auto,*" SizeChanged="OnPageSizeChanged">
+        <!-- Pinned Page Header & Status -->
+        <VerticalStackLayout Grid.Row="0"
+                             Padding="{OnPlatform Default='16,12,16,8', WinUI='20,12,20,8'}"
+                             Spacing="8"
+                             MaximumWidthRequest="1160"
+                             HorizontalOptions="Fill">
             <Label Text="Upload Excel" Style="{StaticResource PageTitle}" />
 
             <views:LoadingBarView IsLoading="{Binding IsBusy}" LoadingText="{Binding LoadingText}" />
@@ -32,87 +36,96 @@
                        TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
                        FontFamily="OpenSansSemibold" FontSize="13" LineBreakMode="WordWrap" />
             </Border>
+        </VerticalStackLayout>
 
-            <!-- Active Workbook Status -->
-            <Border Padding="16" StrokeShape="RoundRectangle 12"
-                    IsVisible="{Binding IsAuthorizedAdmin}"
-                    BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
-                <VerticalStackLayout Spacing="6">
-                    <Label Text="Active Sales Register" Style="{StaticResource SectionTitle}" FontSize="16" />
-                    <Label Text="{Binding WorkbookSourceCaption}"
-                           Style="{StaticResource CardTitle}"
-                           FontSize="14"
-                           LineBreakMode="WordWrap" />
-                    <Label Text="Select an .xlsx or .xlsm workbook matching the bundled template sheets (Sales 2024 to, RETURN, Amindment)."
-                           Style="{StaticResource CaptionText}"
-                           LineBreakMode="WordWrap" />
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,4,0,0">
-                        <Label Grid.Column="0"
-                               Text="{Binding RetentionPolicyCaption}"
+        <ScrollView x:Name="PageScrollView" Grid.Row="1">
+            <VerticalStackLayout x:Name="RootLayout" Padding="{OnPlatform Default='16,6,16,16', WinUI='20,6,20,16'}" Spacing="{OnPlatform Default='14', WinUI='12'}" MaximumWidthRequest="1160" HorizontalOptions="Fill">
+
+            <Grid x:Name="UploadSplitGrid" ColumnDefinitions="*" RowDefinitions="Auto,Auto" ColumnSpacing="14" RowSpacing="14" IsVisible="{Binding IsAuthorizedAdmin}">
+                <!-- Active Workbook Status -->
+                <Border x:Name="ActiveRegisterCard" Grid.Row="0" Grid.Column="0" Padding="16" StrokeShape="RoundRectangle 12" VerticalOptions="Start"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Active Sales Register" Style="{StaticResource SectionTitle}" FontSize="16" />
+                        <Label Text="{Binding WorkbookSourceCaption}"
+                               Style="{StaticResource CardTitle}"
+                               FontSize="14"
+                               LineBreakMode="WordWrap" />
+                        <Label Text="Select an .xlsx or .xlsm workbook matching the bundled template sheets (Sales 2024 to, RETURN, Amindment)."
+                               Style="{StaticResource CaptionText}"
+                               LineBreakMode="WordWrap" />
+                        <Label Text="{Binding RetentionPolicyCaption}"
                                FontSize="12" FontFamily="OpenSansSemibold"
                                TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
-                               VerticalOptions="Center" LineBreakMode="WordWrap" />
-                        <Button Grid.Column="1"
-                                Text="Retention Settings"
+                               LineBreakMode="WordWrap" Margin="0,2,0,0" />
+                        <Button Text="Retention Settings"
+                                Style="{StaticResource CompactButtonStyle}"
                                 Command="{Binding OpenRetentionSettingsCommand}"
-                                FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="34" Padding="10,6"
-                                BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
+                                HorizontalOptions="{OnPlatform Default='Fill', WinUI='Start'}"
                                 TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
-                    </Grid>
-                </VerticalStackLayout>
-            </Border>
+                    </VerticalStackLayout>
+                </Border>
 
-            <!-- Upload Action Card -->
-            <Border Padding="16" StrokeShape="RoundRectangle 12" IsVisible="{Binding IsAuthorizedAdmin}">
-                <Border.GestureRecognizers>
-                    <DropGestureRecognizer AllowDrop="True" Drop="OnExcelFileDropped" />
-                </Border.GestureRecognizers>
-                <VerticalStackLayout Spacing="12">
-                    <Label Text="Import Workbook File" Style="{StaticResource SectionTitle}" FontSize="16" />
+                <!-- Upload Action Card -->
+                <Border x:Name="UploadActionCard" Grid.Row="1" Grid.Column="0" Padding="16" StrokeShape="RoundRectangle 12" VerticalOptions="Start">
+                    <Border.GestureRecognizers>
+                        <DropGestureRecognizer AllowDrop="True" Drop="OnExcelFileDropped" />
+                    </Border.GestureRecognizers>
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="Import Workbook File" Style="{StaticResource SectionTitle}" FontSize="16" />
 
-                    <Label Text="Tip: Drop a .xlsx or .xlsm file anywhere on this box, or browse using the button below."
-                           Style="{StaticResource CaptionText}"
-                           IsVisible="{OnPlatform Default='False', WinUI='True'}" />
+                        <Label Text="Drop a .xlsx or .xlsm file anywhere on this panel, or browse using Upload Excel below."
+                               Style="{StaticResource CaptionText}"
+                               IsVisible="{OnPlatform Default='False', WinUI='True'}" />
 
-                    <Border Padding="12"
-                            StrokeShape="RoundRectangle 10"
-                            BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                            <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
-                                <Label Text="{Binding MergeModeTitle}"
-                                       FontFamily="OpenSansSemibold"
-                                       FontSize="13"
-                                       LineBreakMode="WordWrap" />
-                                <Label Text="{Binding MergeModeDescription}"
-                                       Style="{StaticResource CaptionText}"
-                                       FontSize="11"
-                                       LineBreakMode="WordWrap" />
-                            </VerticalStackLayout>
-                            <Switch Grid.Column="1"
-                                    IsToggled="{Binding MergeWithExisting}"
-                                    VerticalOptions="Center" />
+                        <Border Padding="12"
+                                StrokeShape="RoundRectangle 10"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
+                                    <Label Text="{Binding MergeModeTitle}"
+                                           FontFamily="OpenSansSemibold"
+                                           FontSize="13"
+                                           LineBreakMode="WordWrap" />
+                                    <Label Text="{Binding MergeModeDescription}"
+                                           Style="{StaticResource CaptionText}"
+                                           FontSize="11"
+                                           LineBreakMode="WordWrap" />
+                                </VerticalStackLayout>
+                                <Switch Grid.Column="1"
+                                        IsToggled="{Binding MergeWithExisting}"
+                                        VerticalOptions="Center" />
+                            </Grid>
+                        </Border>
+
+                        <Grid ColumnDefinitions="{OnPlatform Default='*', WinUI='Auto,Auto,Auto'}"
+                              RowDefinitions="{OnPlatform Default='Auto,Auto,Auto', WinUI='Auto'}"
+                              ColumnSpacing="8" RowSpacing="8">
+                            <Button Grid.Row="0" Grid.Column="0"
+                                    Text="{Binding UploadButtonText}"
+                                    Command="{Binding UploadExcelCommand}"
+                                    IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}" />
+
+                            <Button Grid.Row="{OnPlatform Default='1', WinUI='0'}" Grid.Column="{OnPlatform Default='0', WinUI='1'}"
+                                    Text="Restore Bundled Register"
+                                    Command="{Binding RestoreDefaultCommand}"
+                                    IsVisible="{Binding HasUploadedWorkbook}"
+                                    IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
+                                    TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
+
+                            <Button Grid.Row="{OnPlatform Default='2', WinUI='0'}" Grid.Column="{OnPlatform Default='0', WinUI='2'}"
+                                    Text="Back to Overview"
+                                    Command="{Binding GoBackToDashboardCommand}"
+                                    IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
+                                    TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
                         </Grid>
-                    </Border>
+                    </VerticalStackLayout>
+                </Border>
+            </Grid>
 
-                    <Button Text="{Binding UploadButtonText}"
-                            Command="{Binding UploadExcelCommand}"
-                            IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}" />
-
-                    <Button Text="Restore Bundled Register"
-                            Command="{Binding RestoreDefaultCommand}"
-                            IsVisible="{Binding HasUploadedWorkbook}"
-                            IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
-                            BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                            TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
-
-                    <Button Text="Back to Admin Overview"
-                            Command="{Binding GoBackToDashboardCommand}"
-                            IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
-                            BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                            TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
-                </VerticalStackLayout>
-            </Border>
-
-        </VerticalStackLayout>
-    </ScrollView>
+            </VerticalStackLayout>
+        </ScrollView>
+    </Grid>
 </ContentPage>

@@ -8,8 +8,7 @@ public partial class App : Application
 	public App()
 	{
 		InitializeComponent();
-		SettingsViewModel.ApplySavedThemeOnStartup();
-    }
+	}
 
 	protected override Window CreateWindow(IActivationState? activationState)
 	{
@@ -20,10 +19,10 @@ public partial class App : Application
 
 		if (DeviceInfo.Current.Idiom == DeviceIdiom.Desktop)
 		{
-			window.Width = 1280;
-			window.Height = 840;
-			window.MinimumWidth = 860;
-			window.MinimumHeight = 620;
+			window.Width = 1360;
+			window.Height = 860;
+			window.MinimumWidth = 920;
+			window.MinimumHeight = 640;
 		}
 
 		return window;

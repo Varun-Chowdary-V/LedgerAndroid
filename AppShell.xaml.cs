@@ -70,6 +70,7 @@ public partial class AppShell : Shell
 
         SetFlyoutItemIsVisible(MainItem, false);
         SetFlyoutItemIsVisible(LoginItem, false);
+        SetFlyoutItemIsVisible(WelcomeItem, false);
         SetFlyoutItemIsVisible(AdminItem, user?.Role == Role.Admin);
         SetFlyoutItemIsVisible(SalesItem, user?.Role == Role.Salesperson);
         SetFlyoutItemIsVisible(AnalyticsItem, user is not null);
@@ -78,7 +79,7 @@ public partial class AppShell : Shell
         SetFlyoutItemIsVisible(ProfileItem, user is not null);
         SetFlyoutItemIsVisible(ManageAccountsItem, user?.Role == Role.Admin);
         SetFlyoutItemIsVisible(UploadExcelItem, user?.Role == Role.Admin);
-        SetFlyoutItemIsVisible(SettingsItem, user is not null);
+        SetFlyoutItemIsVisible(SettingsItem, user?.Role == Role.Admin);
         SetFlyoutItemIsVisible(LogoutMenuItem, user is not null);
 
         if (user is null)
@@ -88,6 +89,14 @@ public partial class AppShell : Shell
         _roleDisplay = user is null ? string.Empty : user.Role.ToDisplayString();
         OnPropertyChanged(nameof(UserDisplay));
         OnPropertyChanged(nameof(RoleDisplay));
+    }
+
+    public async Task NavigateAfterLoginAsync(User user)
+    {
+        _tabHistory.Clear();
+        _lastRootBackPressUtc = DateTime.MinValue;
+        ApplyRole(user);
+        await GoToAsync("//WelcomePage");
     }
 
     public async Task NavigateToDashboardAsync(User user)
@@ -119,7 +128,7 @@ public partial class AppShell : Shell
         if (string.IsNullOrEmpty(location))
             return;
 
-        if (location is "//MainPage" or "//LoginPage")
+        if (location is "//MainPage" or "//LoginPage" or "//WelcomePage")
         {
             _tabHistory.Clear();
             _tabHistory.Add(location);
@@ -200,6 +209,9 @@ public partial class AppShell : Shell
 
         // Handle back navigation between Flyout root tabs (Data Entry, Edit Profile, User Accounts, Settings).
         var currentRoot = NormalizeRootRoute(CurrentState?.Location?.OriginalString);
+        if (currentRoot == "//WelcomePage")
+            return true;
+
         if (_hasSignedInUser && IsSecondarySignedInTab(currentRoot))
         {
             string? previousRoute = null;
@@ -260,7 +272,7 @@ public partial class AppShell : Shell
     }
 
     private static bool IsRootTabRoute(string route) =>
-        route is "//MainPage" or "//LoginPage" or "//AdminDashboard" or "//SalesDashboard"
+        route is "//MainPage" or "//LoginPage" or "//WelcomePage" or "//AdminDashboard" or "//SalesDashboard"
             or "//AnalyticsTab" or "//PartyRulesTab"
             or "//DataEntryTab" or "//ProfileTab" or "//ManageAccountsTab" or "//UploadExcelTab" or "//SettingsTab";
 
@@ -294,6 +306,9 @@ public partial class AppShell : Shell
     {
         if (FlyoutBehavior == FlyoutBehavior.Flyout)
             FlyoutIsPresented = false;
+
+        var preload = IPlatformApplication.Current?.Services.GetService<IDashboardPreloadService>();
+        preload?.Invalidate();
 
         var session = IPlatformApplication.Current?.Services.GetService<ISessionService>();
         if (session != null)

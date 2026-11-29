@@ -98,6 +98,26 @@ public partial class CollectDocumentModalPage : ContentPage
                 return;
             }
 
+            if (ImageUploadView.StagedImages.Count > 0)
+            {
+                var imgRes = await _salesService.SaveBillImagesAsync(
+                    _item.SaleItem.BillRefNo,
+                    _item.SaleItem.BillDate,
+                    BillRecordKind.Sale,
+                    ImageUploadView.StagedImages.ToList(),
+                    _item.SaleItem.PartyId,
+                    _item.SaleItem.PartyName,
+                    _item.SaleItem.SalespersonId);
+
+                if (!imgRes.Success)
+                {
+                    ShowError(imgRes.ErrorMessage ?? "PO/GRN saved, but image upload failed.");
+                    return;
+                }
+
+                result = OperationResult.Ok($"{result.Message} {imgRes.Message}");
+            }
+
             _tcs.TrySetResult(result);
             await Navigation.PopModalAsync();
         }

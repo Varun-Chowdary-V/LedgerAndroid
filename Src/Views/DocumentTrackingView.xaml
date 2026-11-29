@@ -6,156 +6,144 @@
              x:Class="LedgerAndroid.Src.Views.DocumentTrackingView"
              x:DataType="viewmodels:DocumentTrackingList">
 
-    <Border Padding="14" StrokeShape="RoundRectangle 12">
-        <VerticalStackLayout Spacing="10">
+    <Border Padding="{OnPlatform Default='14', WinUI='14,12'}" StrokeShape="{OnPlatform Default='RoundRectangle 12', WinUI='RoundRectangle 8'}" SizeChanged="OnViewSizeChanged">
+        <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
 
-            <Label Text="{Binding SectionTitle}" Style="{StaticResource SectionTitle}" FontSize="16" />
+            <!-- Pinned Header, Filters, Party Chips & Search Bar -->
+            <VerticalStackLayout Grid.Row="0" Spacing="8">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <Label Grid.Column="0" Text="{Binding SectionTitle}" Style="{StaticResource SectionTitle}" FontSize="16" VerticalOptions="Center" />
+                    <Label Grid.Column="1" Text="{Binding Summary}" Style="{StaticResource CaptionText}" HorizontalTextAlignment="End" LineBreakMode="TailTruncation" MaxLines="1" VerticalOptions="Center" />
+                </Grid>
 
-            <!-- Status Banners -->
-            <Border Padding="10" StrokeShape="RoundRectangle 8"
-                    BackgroundColor="{AppThemeBinding Light={StaticResource PaidContainer}, Dark={StaticResource PaidContainerDark}}"
-                    Stroke="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}"
-                    IsVisible="{Binding StatusMessage, Converter={StaticResource StringIsNotNullOrEmptyConverter}}">
-                <Label Text="{Binding StatusMessage}"
-                       TextColor="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}"
-                       FontSize="12" FontFamily="OpenSansSemibold" />
-            </Border>
+                <!-- Status Banners -->
+                <Border Padding="10" StrokeShape="RoundRectangle 8"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource PaidContainer}, Dark={StaticResource PaidContainerDark}}"
+                        Stroke="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}"
+                        IsVisible="{Binding StatusMessage, Converter={StaticResource StringIsNotNullOrEmptyConverter}}">
+                    <Label Text="{Binding StatusMessage}"
+                           TextColor="{AppThemeBinding Light={StaticResource PaidText}, Dark={StaticResource PaidTextDark}}"
+                           FontSize="12" FontFamily="OpenSansSemibold" />
+                </Border>
 
-            <Border Padding="10" StrokeShape="RoundRectangle 8"
-                    BackgroundColor="{AppThemeBinding Light={StaticResource DangerContainer}, Dark={StaticResource DangerContainerDark}}"
-                    Stroke="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
-                    IsVisible="{Binding ErrorMessage, Converter={StaticResource StringIsNotNullOrEmptyConverter}}">
-                <Label Text="{Binding ErrorMessage}"
-                       TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
-                       FontSize="12" FontFamily="OpenSansSemibold" />
-            </Border>
+                <Border Padding="10" StrokeShape="RoundRectangle 8"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource DangerContainer}, Dark={StaticResource DangerContainerDark}}"
+                        Stroke="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
+                        IsVisible="{Binding ErrorMessage, Converter={StaticResource StringIsNotNullOrEmptyConverter}}">
+                    <Label Text="{Binding ErrorMessage}"
+                           TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
+                           FontSize="12" FontFamily="OpenSansSemibold" />
+                </Border>
 
-            <!-- Collection Status Filter Pills -->
-            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="6" RowSpacing="6"
-                  IsVisible="{Binding ShowStatusPills}">
-                <Button Grid.Row="0" Grid.Column="0" Text="Pending (Delivered)"
-                        Command="{Binding SelectFilterCommand}" CommandParameter="PendingDelivered"
-                        FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="38" Padding="6,6" CornerRadius="8"
-                        VerticalOptions="Fill"
-                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
-                    <Button.Triggers>
-                        <DataTrigger TargetType="Button" Binding="{Binding IsPendingFilter}" Value="True">
-                            <Setter Property="BackgroundColor" Value="{StaticResource PendingText}" />
-                            <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
-                        </DataTrigger>
-                    </Button.Triggers>
-                </Button>
-                <Button Grid.Row="0" Grid.Column="1" Text="Awaiting Delivery"
-                        Command="{Binding SelectFilterCommand}" CommandParameter="AwaitingDelivery"
-                        FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="38" Padding="6,6" CornerRadius="8"
-                        VerticalOptions="Fill"
-                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
-                    <Button.Triggers>
-                        <DataTrigger TargetType="Button" Binding="{Binding IsAwaitingFilter}" Value="True">
-                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                            <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
-                        </DataTrigger>
-                    </Button.Triggers>
-                </Button>
-                <Button Grid.Row="1" Grid.Column="0" Text="PO / GRN Received"
-                        Command="{Binding SelectFilterCommand}" CommandParameter="Received"
-                        FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="38" Padding="6,6" CornerRadius="8"
-                        VerticalOptions="Fill"
-                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
-                    <Button.Triggers>
-                        <DataTrigger TargetType="Button" Binding="{Binding IsReceivedFilter}" Value="True">
-                            <Setter Property="BackgroundColor" Value="{StaticResource PaidText}" />
-                            <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
-                        </DataTrigger>
-                    </Button.Triggers>
-                </Button>
-                <Button Grid.Row="1" Grid.Column="1" Text="All Selected Parties"
-                        Command="{Binding SelectFilterCommand}" CommandParameter="AllRequired"
-                        FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="38" Padding="6,6" CornerRadius="8"
-                        VerticalOptions="Fill"
-                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
-                    <Button.Triggers>
-                        <DataTrigger TargetType="Button" Binding="{Binding IsAllRequiredFilter}" Value="True">
-                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                            <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
-                        </DataTrigger>
-                    </Button.Triggers>
-                </Button>
-            </Grid>
+                <!-- Collection Status Filter Pills (2x2 on narrow phones/panels, 4x1 bar on wide desktop) -->
+                <Grid x:Name="StatusPillsGrid"
+                      ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="6" RowSpacing="6"
+                      IsVisible="{Binding ShowStatusPills}">
+                    <Grid.Resources>
+                        <Style TargetType="Button" BasedOn="{StaticResource CompactButtonStyle}" />
+                    </Grid.Resources>
+                    <Button x:Name="PendingFilterBtn" Grid.Row="0" Grid.Column="0" Text="Pending (Delivered)"
+                            Command="{Binding SelectFilterCommand}" CommandParameter="PendingDelivered">
+                        <Button.Triggers>
+                            <DataTrigger TargetType="Button" Binding="{Binding IsPendingFilter}" Value="True">
+                                <Setter Property="BackgroundColor" Value="{StaticResource PendingText}" />
+                                <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
+                            </DataTrigger>
+                        </Button.Triggers>
+                    </Button>
+                    <Button x:Name="AwaitingFilterBtn" Grid.Row="0" Grid.Column="1" Text="Awaiting Delivery"
+                            Command="{Binding SelectFilterCommand}" CommandParameter="AwaitingDelivery">
+                        <Button.Triggers>
+                            <DataTrigger TargetType="Button" Binding="{Binding IsAwaitingFilter}" Value="True">
+                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
+                            </DataTrigger>
+                        </Button.Triggers>
+                    </Button>
+                    <Button x:Name="ReceivedFilterBtn" Grid.Row="1" Grid.Column="0" Text="PO / GRN Received"
+                            Command="{Binding SelectFilterCommand}" CommandParameter="Received">
+                        <Button.Triggers>
+                            <DataTrigger TargetType="Button" Binding="{Binding IsReceivedFilter}" Value="True">
+                                <Setter Property="BackgroundColor" Value="{StaticResource PaidText}" />
+                                <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
+                            </DataTrigger>
+                        </Button.Triggers>
+                    </Button>
+                    <Button x:Name="AllReqFilterBtn" Grid.Row="1" Grid.Column="1" Text="All Selected Parties"
+                            Command="{Binding SelectFilterCommand}" CommandParameter="AllRequired">
+                        <Button.Triggers>
+                            <DataTrigger TargetType="Button" Binding="{Binding IsAllRequiredFilter}" Value="True">
+                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
+                            </DataTrigger>
+                        </Button.Triggers>
+                    </Button>
+                </Grid>
 
-            <!-- Party Chain Pending Filter Chips -->
-            <ScrollView Orientation="Horizontal"
-                        HorizontalScrollBarVisibility="{OnPlatform Default='Never', WinUI='Default'}"
-                        IsVisible="{Binding HasPartyChips}">
-                <HorizontalStackLayout BindableLayout.ItemsSource="{Binding PartyChips}" Spacing="6">
-                    <BindableLayout.ItemTemplate>
-                        <DataTemplate x:DataType="viewmodels:PartyChipRow">
-                            <Button Text="{Binding Label}"
-                                    FontSize="11"
-                                    Padding="10,6"
-                                    MinimumHeightRequest="34"
-                                    CornerRadius="16"
-                                    BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                    TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"
-                                    Command="{Binding Source={RelativeSource AncestorType={x:Type viewmodels:DocumentTrackingList}}, Path=SelectPartyChipCommand}"
-                                    CommandParameter="{Binding .}">
-                                <Button.Triggers>
-                                    <DataTrigger TargetType="Button" Binding="{Binding IsSelected}" Value="True">
-                                        <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                        <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
-                                    </DataTrigger>
-                                </Button.Triggers>
-                            </Button>
-                        </DataTemplate>
-                    </BindableLayout.ItemTemplate>
-                </HorizontalStackLayout>
-            </ScrollView>
+                <!-- Party Chain Pending Filter Chips (horizontal scrollable pill strip) -->
+                <ScrollView Orientation="Horizontal"
+                            HorizontalScrollBarVisibility="Never"
+                            VerticalOptions="Start"
+                            IsVisible="{Binding HasPartyChips}">
+                    <HorizontalStackLayout BindableLayout.ItemsSource="{Binding PartyChips}" Spacing="6" Padding="0,2">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="viewmodels:PartyChipRow">
+                                <Button Text="{Binding Label}"
+                                        Style="{StaticResource ChipButtonStyle}"
+                                        Command="{Binding Source={RelativeSource AncestorType={x:Type viewmodels:DocumentTrackingList}}, Path=SelectPartyChipCommand}"
+                                        CommandParameter="{Binding .}">
+                                    <Button.Triggers>
+                                        <DataTrigger TargetType="Button" Binding="{Binding IsSelected}" Value="True">
+                                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                            <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
+                                        </DataTrigger>
+                                    </Button.Triggers>
+                                </Button>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </HorizontalStackLayout>
+                </ScrollView>
 
-            <!-- Direct Party Data Entry Shortcut (when a Party Chip is clicked) -->
-            <Button Text="{Binding SelectedPartyActionText}"
-                    IsVisible="{Binding HasSelectedParty}"
-                    Command="{Binding OpenPartyDataEntryCommand}"
-                    FontSize="12"
-                    Padding="10,8"
-                    MinimumHeightRequest="38"
-                    CornerRadius="8"
-                    BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                    TextColor="{AppThemeBinding Light={StaticResource TextOnPrimary}, Dark={StaticResource PrimaryDarkText}}" />
+                <!-- Direct Party Data Entry Shortcut (when a Party Chip is clicked) -->
+                <Button Text="{Binding SelectedPartyActionText}"
+                        Style="{StaticResource CompactButtonStyle}"
+                        IsVisible="{Binding HasSelectedParty}"
+                        Command="{Binding OpenPartyDataEntryCommand}"
+                        HorizontalOptions="{OnPlatform Default='Fill', WinUI='Start'}"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                        TextColor="{AppThemeBinding Light={StaticResource TextOnPrimary}, Dark={StaticResource PrimaryDarkText}}" />
 
-            <!-- Search box -->
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <Entry Grid.Column="0"
-                       Text="{Binding SearchText}"
-                       Placeholder="Search party, location, bill no, PO, GRN..."
-                       ClearButtonVisibility="WhileEditing"
-                       BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
-                <Button Grid.Column="1"
-                        Text="Clear"
-                        Command="{Binding ClearSearchCommand}"
-                        IsVisible="{Binding HasSearchText}"
-                        FontSize="12"
-                        MinimumWidthRequest="0"
-                        Padding="12,8"
-                        VerticalOptions="Center"
-                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
-            </Grid>
+                <!-- Pinned Search box -->
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <Entry Grid.Column="0"
+                           Text="{Binding SearchText}"
+                           Placeholder="Search party, location, bill no, PO, GRN..."
+                           ClearButtonVisibility="WhileEditing"
+                           BackgroundColor="{AppThemeBinding Light={StaticResource InputSurface}, Dark={StaticResource InputSurfaceDark}}" />
+                    <Button Grid.Column="1"
+                            Text="Clear"
+                            Style="{StaticResource CompactButtonStyle}"
+                            Command="{Binding ClearSearchCommand}"
+                            IsVisible="{Binding HasSearchText}"
+                            VerticalOptions="Center" />
+                </Grid>
+            </VerticalStackLayout>
 
-            <Label Text="{Binding Summary}" Style="{StaticResource CaptionText}" LineBreakMode="TailTruncation" MaxLines="1" />
+            <!-- Inner Scrollable Items Container -->
+            <ScrollView x:Name="ItemsScrollView"
+                        Grid.Row="1"
+                        MaximumHeightRequest="{OnPlatform Default='400', WinUI='460'}"
+                        VerticalScrollBarVisibility="Default">
+                <VerticalStackLayout Spacing="8">
+                    <views:LoadingBarView IsLoading="{Binding IsLoadingInitial}" LoadingText="Checking PO / GRN status..." />
 
-            <views:LoadingBarView IsLoading="{Binding IsLoadingInitial}" LoadingText="Checking PO / GRN status..." />
+                    <Label Text="{Binding EmptyMessage}"
+                           IsVisible="{Binding IsEmpty}"
+                           Style="{StaticResource CaptionText}"
+                           HorizontalTextAlignment="Center"
+                           Margin="0,10" />
 
-            <Label Text="{Binding EmptyMessage}"
-                   IsVisible="{Binding IsEmpty}"
-                   Style="{StaticResource CaptionText}"
-                   HorizontalTextAlignment="Center"
-                   Margin="0,10" />
-
-            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Items}" Spacing="10">
+                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding Items}" Spacing="10">
                 <BindableLayout.ItemTemplate>
                     <DataTemplate x:DataType="viewmodels:DocumentTrackingRow">
                         <Border Padding="12" StrokeShape="RoundRectangle 10"
@@ -225,26 +213,18 @@
 
                                 <Label Text="{Binding ExistingDocsLine}" Style="{StaticResource CaptionText}" FontSize="12" />
 
-                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <Grid ColumnDefinitions="{OnPlatform Default='*,Auto', WinUI='Auto,Auto'}" ColumnSpacing="8">
                                     <Button Grid.Column="0"
                                             Text="{Binding CollectButtonLabel}"
-                                            FontSize="12"
-                                            MinimumWidthRequest="0"
-                                            MinimumHeightRequest="38"
-                                            Padding="10,6"
-                                            VerticalOptions="Fill"
+                                            Style="{StaticResource CompactButtonStyle}"
+                                            BackgroundColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                                            TextColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource PrimaryDarkText}}"
                                             Command="{Binding Source={RelativeSource AncestorType={x:Type viewmodels:DocumentTrackingList}}, Path=CollectDocumentsCommand}"
                                             CommandParameter="{Binding .}" />
                                     <Button Grid.Column="1"
                                             Text="Rule / Not Needed"
+                                            Style="{StaticResource CompactButtonStyle}"
                                             IsVisible="{Binding ShowAdminRuleButton}"
-                                            FontSize="11"
-                                            MinimumWidthRequest="0"
-                                            MinimumHeightRequest="38"
-                                            Padding="10,6"
-                                            VerticalOptions="Fill"
-                                            BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                                            TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"
                                             Command="{Binding Source={RelativeSource AncestorType={x:Type viewmodels:DocumentTrackingList}}, Path=ConfigureRuleCommand}"
                                             CommandParameter="{Binding .}" />
                                 </Grid>
@@ -252,16 +232,20 @@
                         </Border>
                     </DataTemplate>
                 </BindableLayout.ItemTemplate>
-            </VerticalStackLayout>
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+            </ScrollView>
 
-            <Button Text="{Binding LoadMoreButtonText}"
+            <Button Grid.Row="2"
+                    Text="{Binding LoadMoreButtonText}"
+                    Style="{StaticResource CompactButtonStyle}"
                     IsVisible="{Binding HasMore}"
                     Command="{Binding LoadMoreCommand}"
-                    FontSize="13"
-                    Padding="12,10"
+                    HorizontalOptions="{OnPlatform Default='Fill', WinUI='Center'}"
+                    Padding="{OnPlatform Default='14,0', WinUI='18,0'}"
                     BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}"
                     TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
 
-        </VerticalStackLayout>
+        </Grid>
     </Border>
 </ContentView>

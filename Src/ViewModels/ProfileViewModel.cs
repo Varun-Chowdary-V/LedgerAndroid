@@ -12,6 +12,9 @@ public sealed class ProfileViewModel : BaseViewModel
     private readonly IAliasService _aliasService;
 
     private string _loadedUsername = string.Empty;
+    private long _loadedAuthVersion = -1;
+    private string _loadedSessionKey = string.Empty;
+    private bool _hasLoadedProfile;
     private string _username = string.Empty;
     private string _fullName = string.Empty;
     private string _email = string.Empty;
@@ -123,8 +126,6 @@ public sealed class ProfileViewModel : BaseViewModel
 
     public ICommand SaveProfileCommand { get; }
     public ICommand OpenResetPasswordCommand { get; }
-    public ICommand OpenSettingsCommand { get; }
-    public ICommand OpenManageAccountsCommand { get; }
 
     public ProfileViewModel(
         IAuthService authService,
@@ -137,13 +138,10 @@ public sealed class ProfileViewModel : BaseViewModel
 
         SaveProfileCommand = new Command(async () => await SaveProfileAsync());
         OpenResetPasswordCommand = new Command(async () => await Shell.Current.GoToAsync(ResetPasswordViewModel.Route));
-        OpenSettingsCommand = new Command(async () => await Shell.Current.GoToAsync(SettingsViewModel.Route));
-        OpenManageAccountsCommand = new Command(async () => await Shell.Current.GoToAsync(ManageAccountsViewModel.Route));
     }
 
-    public async Task LoadProfileAsync()
+    public async Task LoadProfileAsync(bool forceReload = false)
     {
-        IsBusy = true;
         SuccessMessage = null;
         StatusErrorMessage = null;
 
@@ -152,12 +150,27 @@ public sealed class ProfileViewModel : BaseViewModel
             var sessionUser = await _sessionService.RestoreSessionAsync();
             if (sessionUser == null)
             {
+                _hasLoadedProfile = false;
                 StatusErrorMessage = "No active user session.";
                 return;
             }
 
+            var authVersion = _authService.DataVersion;
+            var sessionKey = sessionUser.Username.Trim();
+            if (!forceReload &&
+                _hasLoadedProfile &&
+                _loadedAuthVersion == authVersion &&
+                string.Equals(_loadedSessionKey, sessionKey, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            IsBusy = true;
             var storedUser = await _authService.GetUserAsync(sessionUser.Username) ?? sessionUser;
             ApplyUserToForm(storedUser);
+            _loadedAuthVersion = _authService.DataVersion;
+            _loadedSessionKey = storedUser.Username.Trim();
+            _hasLoadedProfile = true;
         }
         catch (Exception ex)
         {
@@ -265,6 +278,9 @@ public sealed class ProfileViewModel : BaseViewModel
 
                 (Shell.Current as AppShell)?.ApplyRole(updatedUser);
                 ApplyUserToForm(updatedUser);
+                _loadedAuthVersion = _authService.DataVersion;
+                _loadedSessionKey = updatedUser.Username.Trim();
+                _hasLoadedProfile = true;
             }
 
             SecurityAnswer = string.Empty;

@@ -30,10 +30,4 @@ public partial class LoginPage : ContentPage
     {
         PasswordEntry.Focus();
     }
-
-    private void OnRememberPasswordTapped(object? sender, TappedEventArgs e)
-    {
-        if (BindingContext is LoginViewModel vm && !vm.IsBusy)
-            vm.RememberPassword = !vm.RememberPassword;
-    }
 }

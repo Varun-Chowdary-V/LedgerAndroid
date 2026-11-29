@@ -70,8 +70,8 @@ public sealed class DocumentTrackingList : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public ObservableCollection<DocumentTrackingRow> Items { get; } = new();
-    public ObservableCollection<PartyChipRow> PartyChips { get; } = new();
+    public ObservableRangeCollection<DocumentTrackingRow> Items { get; } = new();
+    public ObservableRangeCollection<PartyChipRow> PartyChips { get; } = new();
 
     public ICommand SelectFilterCommand { get; }
     public ICommand SelectPartyChipCommand { get; }
@@ -263,6 +263,29 @@ public sealed class DocumentTrackingList : INotifyPropertyChanged
         await FetchPageAsync(append: false);
     }
 
+    public void ApplyPreloadedData(IEnumerable<PartyPendingSummary> pendingParties, PagedResult<SaleDocumentTrackingItem> page)
+    {
+        _version++;
+        _page = 1;
+        IsLoading = false;
+        ErrorMessage = null;
+        UpdatePendingPartyChips(pendingParties);
+
+        var isAdminMode = _isAdminModeProvider();
+        var rows = new List<DocumentTrackingRow>(page.Items.Count);
+        foreach (var item in page.Items)
+            rows.Add(ToRow(item, isAdminMode));
+        Items.ReplaceRange(rows);
+
+        _totalCount = page.TotalCount;
+        HasMore = page.HasNextPage;
+        Summary = page.TotalCount == 0
+            ? "No matching bills"
+            : $"Showing {Items.Count:N0} of {page.TotalCount:N0} bills";
+        OnPropertyChanged(nameof(LoadMoreButtonText));
+        OnPropertyChanged(nameof(IsEmpty));
+    }
+
     public async Task LoadMoreAsync()
     {
         if (IsLoading || !HasMore)
@@ -274,14 +297,17 @@ public sealed class DocumentTrackingList : INotifyPropertyChanged
 
     private void RebuildPartyChips()
     {
-        PartyChips.Clear();
-        PartyChips.Add(new PartyChipRow(null, "All Parties", "All Parties", string.IsNullOrWhiteSpace(_selectedPartyGroupKey)));
+        var chips = new List<PartyChipRow>(Math.Min(13, _latestPendingParties.Count + 1))
+        {
+            new PartyChipRow(null, "All Parties", "All Parties", string.IsNullOrWhiteSpace(_selectedPartyGroupKey))
+        };
         foreach (var p in _latestPendingParties.Take(12))
         {
             var selected = !string.IsNullOrWhiteSpace(_selectedPartyGroupKey) &&
                            p.GroupKey.Equals(_selectedPartyGroupKey, StringComparison.OrdinalIgnoreCase);
-            PartyChips.Add(new PartyChipRow(p.GroupKey, p.DisplayName, $"{p.DisplayName} ({p.PendingCount})", selected));
+            chips.Add(new PartyChipRow(p.GroupKey, p.DisplayName, $"{p.DisplayName} ({p.PendingCount})", selected));
         }
+        PartyChips.ReplaceRange(chips);
         OnPropertyChanged(nameof(HasPartyChips));
     }
 
@@ -345,14 +371,15 @@ public sealed class DocumentTrackingList : INotifyPropertyChanged
             if (requestVersion != _version)
                 return;
 
-            if (!append)
-                Items.Clear();
-
             var isAdminMode = _isAdminModeProvider();
+            var rows = new List<DocumentTrackingRow>(page.Items.Count);
             foreach (var item in page.Items)
-            {
-                Items.Add(ToRow(item, isAdminMode));
-            }
+                rows.Add(ToRow(item, isAdminMode));
+
+            if (append)
+                Items.AddRange(rows);
+            else
+                Items.ReplaceRange(rows);
 
             _totalCount = page.TotalCount;
             HasMore = page.HasNextPage;

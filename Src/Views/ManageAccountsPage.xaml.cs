@@ -41,7 +41,7 @@ public partial class ManageAccountsPage : ContentPage, ISystemBackHandler
 
     private void OnPageSizeChanged(object? sender, EventArgs e)
     {
-        var width = PageScrollView.Width;
+        var width = RootGrid.Width > 0 ? RootGrid.Width : PageScrollView.Width;
         if (width <= 0)
             return;
 

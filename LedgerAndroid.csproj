@@ -13,11 +13,39 @@
 		<ApplicationId>com.ledgerandroid.app</ApplicationId>
 		<ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
 		<ApplicationVersion>1</ApplicationVersion>
+		<GenerateAppInstallerFile>False</GenerateAppInstallerFile>
+		<AppxPackageSigningEnabled>False</AppxPackageSigningEnabled>
+		<AppxPackageSigningTimestampDigestAlgorithm>SHA256</AppxPackageSigningTimestampDigestAlgorithm>
+		<AppxAutoIncrementPackageRevision>True</AppxAutoIncrementPackageRevision>
+		<AppxSymbolPackageEnabled>True</AppxSymbolPackageEnabled>
+		<GenerateTestArtifacts>False</GenerateTestArtifacts>
+		<AppInstallerUri>C:\Users\21bq1\OneDrive\Desktop\Apps</AppInstallerUri>
+		<HoursBetweenUpdateChecks>0</HoursBetweenUpdateChecks>
 	</PropertyGroup>
 
 	<PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
-		<RuntimeIdentifiers>android-x64;android-arm64</RuntimeIdentifiers>
+		<RuntimeIdentifiers>android-arm;android-arm64;android-x64</RuntimeIdentifiers>
+	</PropertyGroup>
+	<PropertyGroup Condition="'$(Configuration)' == 'Release' And $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
 		<EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+		<AndroidPackageFormat>apk</AndroidPackageFormat>
+		<AndroidLinkTool>r8</AndroidLinkTool>
+		<AndroidStripNativeLibraries>true</AndroidStripNativeLibraries>
+		<PublishReadyToRun>false</PublishReadyToRun>
+		<DebugType>none</DebugType>
+		<DebugSymbols>false</DebugSymbols>
+		<SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+		<AndroidKeyStore>true</AndroidKeyStore>
+		<AndroidSigningKeyStore>Platforms\Android\release.keystore</AndroidSigningKeyStore>
+		<AndroidSigningKeyAlias>ledgerandroid</AndroidSigningKeyAlias>
+		<AndroidSigningKeyPass>SriIndira2026</AndroidSigningKeyPass>
+		<AndroidSigningStorePass>SriIndira2026</AndroidSigningStorePass>
+		<AndroidUseApkSigner>true</AndroidUseApkSigner>
+		<AndroidApkSignerAdditionalArguments>--v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true</AndroidApkSignerAdditionalArguments>
+		<_ReleaseApkSuffix>-Release-Signed.apk</_ReleaseApkSuffix>
+		<_ReleaseApkSuffix Condition="'$(RuntimeIdentifier)' == 'android-arm64'">-arm64-v8a-Release.apk</_ReleaseApkSuffix>
+		<_ReleaseApkSuffix Condition="'$(RuntimeIdentifier)' == 'android-arm'">-armeabi-v7a-Release.apk</_ReleaseApkSuffix>
+		<_ReleaseApkSuffix Condition="'$(RuntimeIdentifier)' == 'android-x64'">-x86_64-Release.apk</_ReleaseApkSuffix>
 	</PropertyGroup>
 
 	<PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">
@@ -28,12 +56,14 @@
 		<RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
 		<RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
 	</PropertyGroup>
-
+	<PropertyGroup Condition="$(TargetFramework.Contains('-windows'))">
+		<WindowsPackageType>None</WindowsPackageType>
+		<PublishAppxPackage>false</PublishAppxPackage>
+	</PropertyGroup>
 	<ItemGroup>
 		<PackageReference Include="Microsoft.Maui.Controls" Version="11.0.10" />
 		<PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="11.0.0" />
 		<PackageReference Include="ClosedXML" Version="0.105.1" />
-		<PackageReference Include="MailKit" Version="4.*" />
 	</ItemGroup>
 	<ItemGroup>
 		<!-- App Icon -->
@@ -49,5 +79,28 @@
 		<!-- Raw Assets -->
 		<MauiAsset Include="Resources\Raw\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
 	</ItemGroup>
+
+	<Target Name="_FilterReleaseAndroidRids"
+	        BeforeTargets="_ResolveAndroidTooling;_ResolveAssemblies"
+	        Condition="'$(DesignTimeBuild)' != 'true' And '$(Configuration)' == 'Release' And '$(RuntimeIdentifier)' == '' And $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+		<PropertyGroup>
+			<RuntimeIdentifiers>android-arm;android-arm64</RuntimeIdentifiers>
+		</PropertyGroup>
+	</Target>
+
+	<Target Name="StageSignedReleaseApk"
+	        AfterTargets="SignAndroidPackage;_Sign"
+	        Condition="'$(Configuration)' == 'Release' And $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+		<Copy SourceFiles="$(OutDir)$(ApplicationId)-Signed.apk" DestinationFiles="$(OutDir)SriIndiraMarketing$(_ReleaseApkSuffix)" SkipUnchangedFiles="true" Condition="Exists('$(OutDir)$(ApplicationId)-Signed.apk')" />
+	</Target>
+
+	<Target Name="CleanPublishReleaseApk"
+	        AfterTargets="Publish"
+	        Condition="'$(Configuration)' == 'Release' And $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+		<MakeDir Directories="$(MSBuildProjectDirectory)\bin\$(Configuration)\net11.0-android\publish" />
+		<Copy SourceFiles="$(PublishDir)$(ApplicationId)-Signed.apk" DestinationFiles="$(PublishDir)SriIndiraMarketing$(_ReleaseApkSuffix)" SkipUnchangedFiles="true" Condition="Exists('$(PublishDir)$(ApplicationId)-Signed.apk')" />
+		<Copy SourceFiles="$(PublishDir)$(ApplicationId)-Signed.apk" DestinationFiles="$(MSBuildProjectDirectory)\bin\$(Configuration)\net11.0-android\publish\SriIndiraMarketing$(_ReleaseApkSuffix)" SkipUnchangedFiles="true" Condition="Exists('$(PublishDir)$(ApplicationId)-Signed.apk')" />
+		<Delete Files="$(PublishDir)$(ApplicationId).apk;$(OutDir)$(ApplicationId).apk" />
+	</Target>
 
 </Project>

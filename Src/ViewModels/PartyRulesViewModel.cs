@@ -35,11 +35,19 @@ public sealed class PartyRulesViewModel : BaseViewModel
 {
     public const string Route = "PartyRulesPage";
 
+    private const int UnsearchedPageIncrement = 20;
+
     private readonly ISalesService _salesService;
     private readonly ISessionService _sessionService;
     private readonly IAuthService _authService;
     private readonly List<PartyGroupRuleRow> _allGroups = new();
 
+    private bool _hasLoaded;
+    private long _loadedDataVersion = -1;
+    private string _loadedAdminKey = string.Empty;
+    private int _visibleUnsearchedLimit = UnsearchedPageIncrement;
+    private bool _hasMoreGroups;
+    private int _remainingGroupsCount;
     private bool _isAuthorizedAdmin;
     private string? _actingAdminUsername;
     private string _searchQuery = string.Empty;
@@ -47,8 +55,18 @@ public sealed class PartyRulesViewModel : BaseViewModel
     private string? _successMessage;
     private string? _statusErrorMessage;
 
-    public ObservableCollection<PartyGroupRuleRow> Groups { get; } = new();
-    public ObservableCollection<OverrideRuleRow> Overrides { get; } = new();
+    public ObservableRangeCollection<PartyGroupRuleRow> Groups { get; } = new();
+    public ObservableRangeCollection<OverrideRuleRow> Overrides { get; } = new();
+
+    public bool HasMoreGroups
+    {
+        get => _hasMoreGroups;
+        private set => SetProperty(ref _hasMoreGroups, value);
+    }
+
+    public string LoadMoreGroupsText => _remainingGroupsCount > 0
+        ? $"Show More Party Chains ({_remainingGroupsCount} remaining)"
+        : "Show More Party Chains";
 
     public bool IsAuthorizedAdmin
     {
@@ -96,6 +114,8 @@ public sealed class PartyRulesViewModel : BaseViewModel
     public ICommand SetGroupNotNeededCommand { get; }
     public ICommand RemoveOverrideCommand { get; }
     public ICommand ClearSearchCommand { get; }
+    public ICommand DismissStatusCommand { get; }
+    public ICommand LoadMoreGroupsCommand { get; }
     public ICommand GoBackCommand { get; }
 
     public PartyRulesViewModel(
@@ -113,12 +133,21 @@ public sealed class PartyRulesViewModel : BaseViewModel
         SetGroupNotNeededCommand = new Command<PartyGroupRuleRow>(async row => await SetGroupModeAsync(row, DocumentRequirementMode.NotRequired));
         RemoveOverrideCommand = new Command<OverrideRuleRow>(async ov => await RemoveOverrideAsync(ov));
         ClearSearchCommand = new Command(() => SearchQuery = string.Empty);
+        DismissStatusCommand = new Command(() =>
+        {
+            SuccessMessage = null;
+            StatusErrorMessage = null;
+        });
+        LoadMoreGroupsCommand = new Command(() =>
+        {
+            _visibleUnsearchedLimit += UnsearchedPageIncrement;
+            ApplyFilter();
+        });
         GoBackCommand = new Command(async () => await Shell.Current.GoToAsync(".."));
     }
 
-    public async Task LoadAsync()
+    public async Task LoadAsync(bool forceReload = false)
     {
-        IsBusy = true;
         SuccessMessage = null;
         StatusErrorMessage = null;
 
@@ -131,11 +160,26 @@ public sealed class PartyRulesViewModel : BaseViewModel
 
             if (!IsAuthorizedAdmin)
             {
+                _hasLoaded = false;
                 StatusErrorMessage = "Only an Admin can configure party PO/GRN requirements.";
                 return;
             }
 
+            var adminKey = live!.Username.Trim();
+            var dataVersion = _salesService.DataVersion;
+            if (!forceReload &&
+                _hasLoaded &&
+                _loadedDataVersion == dataVersion &&
+                string.Equals(_loadedAdminKey, adminKey, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            IsBusy = true;
             await ReloadRulesAndGroupsAsync();
+            _loadedDataVersion = _salesService.DataVersion;
+            _loadedAdminKey = adminKey;
+            _hasLoaded = true;
         }
         catch (Exception ex)
         {
@@ -150,8 +194,12 @@ public sealed class PartyRulesViewModel : BaseViewModel
 
     private async Task ReloadRulesAndGroupsAsync()
     {
-        var book = await _salesService.GetPartyRuleBookAsync();
-        var discovered = await _salesService.GetDiscoveredPartyGroupsAsync();
+        var bookTask = _salesService.GetPartyRuleBookAsync();
+        var discoveredTask = _salesService.GetDiscoveredPartyGroupsAsync();
+        await Task.WhenAll(bookTask, discoveredTask);
+
+        var book = await bookTask;
+        var discovered = await discoveredTask;
 
         _defaultOtherPartiesMode = book.DefaultOtherPartiesMode;
         OnPropertyChanged(nameof(IsOtherExcel));
@@ -159,40 +207,49 @@ public sealed class PartyRulesViewModel : BaseViewModel
         OnPropertyChanged(nameof(IsOtherPoGrn));
         OnPropertyChanged(nameof(IsOtherNotRequired));
 
-        _allGroups.Clear();
-        foreach (var g in discovered)
+        var (builtGroups, builtOverrides) = await Task.Run(() =>
         {
-            var sample = g.SampleBranches.Count > 0 ? $" · e.g. {string.Join(", ", g.SampleBranches.Take(2))}" : string.Empty;
-            var meta = $"{g.TotalBillsCount:N0} bills · {g.BranchCount} locations{sample}";
-            _allGroups.Add(new PartyGroupRuleRow(
-                g.GroupKey,
-                g.DisplayName,
-                g.ActiveMode,
-                g.IsExplicitRule,
-                g.TotalBillsCount,
-                g.BranchCount,
-                meta));
-        }
+            var groups = new List<PartyGroupRuleRow>(discovered.Count);
+            foreach (var g in discovered)
+            {
+                var sample = g.SampleBranches.Count > 0 ? $" · e.g. {string.Join(", ", g.SampleBranches.Take(2))}" : string.Empty;
+                var meta = $"{g.TotalBillsCount:N0} bills · {g.BranchCount} locations{sample}";
+                groups.Add(new PartyGroupRuleRow(
+                    g.GroupKey,
+                    g.DisplayName,
+                    g.ActiveMode,
+                    g.IsExplicitRule,
+                    g.TotalBillsCount,
+                    g.BranchCount,
+                    meta));
+            }
 
-        Overrides.Clear();
-        foreach (var loc in book.LocationRules.OrderByDescending(l => l.UpdatedAtUtc))
-        {
-            Overrides.Add(new OverrideRuleRow(
-                loc.LocationKey,
-                loc.DisplayName,
-                "Location override",
-                loc.Mode,
-                IsLocationOverride: true));
-        }
-        foreach (var sale in book.SaleRules.OrderByDescending(s => s.UpdatedAtUtc))
-        {
-            Overrides.Add(new OverrideRuleRow(
-                sale.SaleKey,
-                $"Bill #{sale.BillRefNo}",
-                $"Selected sale override · {sale.PartyName}",
-                sale.Mode,
-                IsLocationOverride: false));
-        }
+            var overrides = new List<OverrideRuleRow>(book.LocationRules.Count + book.SaleRules.Count);
+            foreach (var loc in book.LocationRules.OrderByDescending(l => l.UpdatedAtUtc))
+            {
+                overrides.Add(new OverrideRuleRow(
+                    loc.LocationKey,
+                    loc.DisplayName,
+                    "Location override",
+                    loc.Mode,
+                    IsLocationOverride: true));
+            }
+            foreach (var sale in book.SaleRules.OrderByDescending(s => s.UpdatedAtUtc))
+            {
+                overrides.Add(new OverrideRuleRow(
+                    sale.SaleKey,
+                    $"Bill #{sale.BillRefNo}",
+                    $"Selected sale override · {sale.PartyName}",
+                    sale.Mode,
+                    IsLocationOverride: false));
+            }
+
+            return (groups, overrides);
+        });
+
+        _allGroups.Clear();
+        _allGroups.AddRange(builtGroups);
+        Overrides.ReplaceRange(builtOverrides);
         OnPropertyChanged(nameof(HasOverrides));
 
         ApplyFilter();
@@ -212,15 +269,45 @@ public sealed class PartyRulesViewModel : BaseViewModel
                     g.GroupKey.Contains(t, StringComparison.OrdinalIgnoreCase) ||
                     g.MetaLine.Contains(t, StringComparison.OrdinalIgnoreCase)));
         }
-        else
+
+        // Always keep PO + GRN first, then GRN Only, then Not Needed / others.
+        var ranked = filtered
+            .OrderBy(g => g.ActiveMode.GetSortRank())
+            .ThenByDescending(g => g.IsExplicitRule)
+            .ThenByDescending(g => g.TotalBillsCount)
+            .ThenBy(g => g.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (!string.IsNullOrEmpty(q))
         {
-            // Keep screen responsive by showing explicit chain rules + top 40 active chains until searched.
-            filtered = filtered.Take(50);
+            _remainingGroupsCount = 0;
+            HasMoreGroups = false;
+            OnPropertyChanged(nameof(LoadMoreGroupsText));
+            Groups.ReplaceRange(ranked);
+            return;
         }
 
-        Groups.Clear();
-        foreach (var item in filtered)
-            Groups.Add(item);
+        var visible = new List<PartyGroupRuleRow>(Math.Min(ranked.Count, _visibleUnsearchedLimit + 20));
+        int unsearchedTailCount = 0;
+        foreach (var item in ranked)
+        {
+            if (item.IsExplicitRule || item.ActiveMode != DocumentRequirementMode.NotRequired)
+            {
+                visible.Add(item);
+                continue;
+            }
+
+            if (unsearchedTailCount < _visibleUnsearchedLimit)
+            {
+                visible.Add(item);
+                unsearchedTailCount++;
+            }
+        }
+
+        _remainingGroupsCount = Math.Max(0, ranked.Count - visible.Count);
+        HasMoreGroups = _remainingGroupsCount > 0;
+        OnPropertyChanged(nameof(LoadMoreGroupsText));
+        Groups.ReplaceRange(visible);
     }
 
     private async Task SetDefaultOtherAsync(string? key)

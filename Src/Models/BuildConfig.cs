@@ -9,7 +9,7 @@ public static class BuildConfig
     public static string CloudHubUrl => "";
     public static string CloudHubApiKey => "";
 
-    // Optional fallback IMAP/SMTP configuration (injected at build if not using Central Hub OTP)
+    // Optional fallback IMAP configuration (injected at build if not using Central Hub)
     public static string ImapUsername => ""; // Dedicated Outlook mailbox email
     public static string ImapPassword => ""; // App password for the mailbox
 
@@ -93,13 +93,6 @@ public static class BuildConfig
             Id = "SMN00007",
             DisplayName = "Gadipe Shiva Prasad",
             Aliases = new[] { "Gadipe Shiva Prasad - SMN00007", "Gadipe Shiva Prasad" },
-            IsAdminOnly = false
-        },
-        new()
-        {
-            Id = "SMMSSAPP",
-            DisplayName = "SS Salesman",
-            Aliases = new[] { "SS Salesman" },
             IsAdminOnly = false
         }
     };

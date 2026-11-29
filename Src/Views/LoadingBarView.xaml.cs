@@ -63,25 +63,23 @@ public partial class LoadingBarView : ContentView
             StartLoopAnimations();
     }
 
-    private async Task SetLoadingStateAsync(bool isLoading)
+    private Task SetLoadingStateAsync(bool isLoading)
     {
+        this.AbortAnimation("LoadingVisibility");
         if (isLoading)
         {
-            this.AbortAnimation("LoadingVisibility");
+            TranslationY = 0;
+            Opacity = 1.0;
             IsVisible = true;
-            TranslationY = -6;
             StartLoopAnimations();
-            await Task.WhenAll(
-                this.FadeToAsync(1.0, 180, Easing.CubicOut),
-                this.TranslateToAsync(0, 0, 180, Easing.CubicOut));
         }
         else
         {
-            await this.FadeToAsync(0.0, 180, Easing.CubicIn);
             StopLoopAnimations();
-            if (!IsLoading)
-                IsVisible = false;
+            Opacity = 1.0;
+            IsVisible = false;
         }
+        return Task.CompletedTask;
     }
 
     private void StartLoopAnimations()

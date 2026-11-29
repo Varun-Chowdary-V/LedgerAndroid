@@ -7,86 +7,91 @@
              x:DataType="viewmodels:AdminDashboardViewModel"
              Title="Admin Overview">
 
-    <ScrollView x:Name="PageScrollView" SizeChanged="OnPageSizeChanged">
-        <VerticalStackLayout x:Name="RootLayout" Padding="16" Spacing="16" MaximumWidthRequest="1480" HorizontalOptions="Fill">
-
-            <!-- Header + Refresh -->
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
-                    <Label Text="Admin Overview" Style="{StaticResource PageTitle}" LineBreakMode="TailTruncation" MaxLines="1" />
-                    <Label Text="{Binding LastUpdated, StringFormat='Synced: {0:dd MMM, hh:mm tt}', TargetNullValue='Sri Indira Marketing'}"
-                           Style="{StaticResource CaptionText}" LineBreakMode="TailTruncation" MaxLines="1" />
-                    <Label Text="{Binding WorkbookSourceCaption}"
-                           Style="{StaticResource CaptionText}" LineBreakMode="TailTruncation" MaxLines="1" />
-                </VerticalStackLayout>
-                <Button Grid.Column="1"
+    <Grid x:Name="RootGrid" RowDefinitions="Auto,*" SizeChanged="OnPageSizeChanged">
+        <!-- Pinned Header Command Bar & Status -->
+        <VerticalStackLayout Grid.Row="0"
+                             Padding="{OnPlatform Default='12,8,12,6', WinUI='20,12,20,8'}"
+                             Spacing="{OnPlatform Default='6', WinUI='8'}"
+                             MaximumWidthRequest="1480"
+                             HorizontalOptions="Fill">
+            <Grid x:Name="HeaderCommandGrid" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="{OnPlatform Default='6', WinUI='8'}">
+                <Grid Grid.Row="0" Grid.Column="0" RowDefinitions="Auto,Auto" RowSpacing="1" VerticalOptions="Center">
+                    <Label Grid.Row="0" Text="Admin Overview" Style="{StaticResource PageTitle}" FontSize="{OnPlatform Default='18', WinUI='22'}" LineBreakMode="TailTruncation" MaxLines="1" />
+                    <Grid Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                        <Label Grid.Column="0"
+                               Text="{Binding LastUpdated, StringFormat='Synced: {0:dd MMM, hh:mm tt}', TargetNullValue='Sri Indira Marketing'}"
+                               Style="{StaticResource CaptionText}" FontSize="{OnPlatform Default='11', WinUI='12'}" MaxLines="1" LineBreakMode="TailTruncation" />
+                        <Label Grid.Column="1"
+                               Text="{Binding WorkbookSourceCaption}"
+                               Style="{StaticResource CaptionText}" FontSize="{OnPlatform Default='11', WinUI='12'}" MaxLines="1" LineBreakMode="TailTruncation" />
+                    </Grid>
+                </Grid>
+                <Button x:Name="RefreshBtn"
+                        Grid.Row="0" Grid.Column="1"
                         Text="{Binding RefreshButtonText}"
+                        Style="{StaticResource CompactButtonStyle}"
                         Command="{Binding ManualRefreshCommand}"
                         IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
-                        FontSize="13"
-                        MinimumWidthRequest="0"
-                        Padding="16,8"
-                        CornerRadius="8"
+                        FontSize="{OnPlatform Default='12', WinUI='13'}"
+                        Padding="{OnPlatform Default='12,0', WinUI='16,0'}"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                        TextColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource PrimaryDarkText}}"
                         VerticalOptions="Center" />
-            </Grid>
 
-            <!-- Navigation & Action Toolbar (2x2 on Phone, 4x1 on Windows Desktop) -->
-            <Grid x:Name="ActionToolbarGrid"
-                  ColumnDefinitions="*,*"
-                  RowDefinitions="Auto,Auto"
-                  ColumnSpacing="10"
-                  RowSpacing="10">
-                <Button x:Name="NavAnalyticsButton"
-                        Grid.Row="0" Grid.Column="0"
-                        Text="Analytics ›"
-                        Command="{Binding OpenAnalyticsCommand}"
-                        FontSize="13"
-                        MinimumWidthRequest="0"
-                        MinimumHeightRequest="42"
-                        Padding="10,8"
-                        CornerRadius="8"
-                        VerticalOptions="Fill" />
-                <Button x:Name="NavPartyRulesButton"
-                        Grid.Row="0" Grid.Column="1"
-                        Text="Party PO/GRN Rules"
-                        Command="{Binding OpenPartyRulesCommand}"
-                        FontSize="12"
-                        MinimumWidthRequest="0"
-                        MinimumHeightRequest="42"
-                        Padding="10,8"
-                        CornerRadius="8"
-                        VerticalOptions="Fill"
-                        BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}"
-                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
-                <Button x:Name="NavUploadExcelButton"
-                        Grid.Row="1" Grid.Column="0"
-                        Text="Upload Excel (.xlsx)"
-                        Command="{Binding OpenUploadExcelCommand}"
-                        FontSize="12"
-                        MinimumWidthRequest="0"
-                        MinimumHeightRequest="42"
-                        Padding="10,8"
-                        CornerRadius="8"
-                        VerticalOptions="Fill"
-                        BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
-                <Button x:Name="NavExportPendingButton"
-                        Grid.Row="1" Grid.Column="1"
-                        Text="Export Pending (.xlsx)"
-                        Command="{Binding ExportPendingReportCommand}"
-                        IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
-                        FontSize="12"
-                        MinimumWidthRequest="0"
-                        MinimumHeightRequest="42"
-                        Padding="10,8"
-                        CornerRadius="8"
-                        VerticalOptions="Fill"
-                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                        TextColor="{AppThemeBinding Light={StaticResource TextOnPrimary}, Dark={StaticResource PrimaryDarkText}}" />
+                <!-- Navigation, Old PO/GRN Toggle & Action Toolbar -->
+                <Grid x:Name="ActionToolbarGrid"
+                      Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2"
+                      ColumnDefinitions="1.15*,0.65*,0.5*,1.4*"
+                      RowDefinitions="Auto,Auto"
+                      ColumnSpacing="6"
+                      RowSpacing="6">
+                    <Grid.Resources>
+                        <Style x:Key="DashboardActionButton" TargetType="Button" BasedOn="{StaticResource CompactButtonStyle}">
+                            <Setter Property="Padding" Value="{OnPlatform Default='8,0', WinUI='14,0'}" />
+                            <Setter Property="VerticalOptions" Value="Center" />
+                        </Style>
+                    </Grid.Resources>
+                    <Button x:Name="NavAnalyticsButton"
+                            Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="2"
+                            Text="Analytics ›"
+                            Style="{StaticResource DashboardActionButton}"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                            TextColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource PrimaryDarkText}}"
+                            Command="{Binding OpenAnalyticsCommand}" />
+                    <Button x:Name="NavPartyRulesButton"
+                            Grid.Row="0" Grid.Column="2" Grid.ColumnSpan="2"
+                            Text="Party PO/GRN Rules"
+                            Style="{StaticResource DashboardActionButton}"
+                            Command="{Binding OpenPartyRulesCommand}"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource SecondaryContainer}, Dark={StaticResource SecondaryContainerDark}}"
+                            TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                    <Button x:Name="NavUploadExcelButton"
+                            Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="1"
+                            Text="{OnPlatform Default='Upload .xlsx', WinUI='Upload Excel (.xlsx)'}"
+                            Style="{StaticResource DashboardActionButton}"
+                            Command="{Binding OpenUploadExcelCommand}" />
+                    <Button x:Name="NavExportExcelButton"
+                            Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2"
+                            Text="{OnPlatform Default='Export .xlsx', WinUI='Export Excel (.xlsx)'}"
+                            Style="{StaticResource DashboardActionButton}"
+                            Command="{Binding ExportExcelReportCommand}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                            TextColor="{AppThemeBinding Light={StaticResource TextOnPrimary}, Dark={StaticResource PrimaryDarkText}}" />
+                    <Button x:Name="NavOldPendingToggleButton"
+                            Grid.Row="1" Grid.Column="3" Grid.ColumnSpan="1"
+                            Text="{Binding OldPendingToggleButtonText}"
+                            Style="{StaticResource DashboardActionButton}"
+                            Command="{Binding ToggleOldPendingCommand}">
+                        <Button.Triggers>
+                            <DataTrigger TargetType="Button" Binding="{Binding ShowOldPending}" Value="True">
+                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="TextColor" Value="{StaticResource TextOnPrimary}" />
+                            </DataTrigger>
+                        </Button.Triggers>
+                    </Button>
+                </Grid>
             </Grid>
-
-            <!-- Period filter -->
-            <views:PeriodFilterView BindingContext="{Binding Period}" />
 
             <!-- Smooth Top Loading Bar -->
             <views:LoadingBarView IsLoading="{Binding IsBusy}"
@@ -104,21 +109,30 @@
                            FontFamily="OpenSansSemibold" FontSize="12" LineBreakMode="WordWrap" VerticalOptions="Center" />
                     <Button Grid.Column="1"
                             Text="Open / Share"
+                            Style="{StaticResource CompactButtonStyle}"
                             Command="{Binding OpenExportedReportCommand}"
                             IsVisible="{Binding HasExportedFile}"
-                            FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="34" Padding="10,6" VerticalOptions="Center" />
+                            BackgroundColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                            TextColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource PrimaryDarkText}}"
+                            VerticalOptions="Center" />
                     <Button Grid.Column="2"
                             Text="Dismiss"
+                            Style="{StaticResource CompactButtonStyle}"
                             Command="{Binding DismissExportMessageCommand}"
-                            FontSize="11" MinimumWidthRequest="0" MinimumHeightRequest="34" Padding="10,6" VerticalOptions="Center"
-                            BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
-                            TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}" />
+                            VerticalOptions="Center" />
                 </Grid>
             </Border>
 
             <Label Text="{Binding ErrorMessage}"
                    TextColor="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}"
                    IsVisible="{Binding ErrorMessage, Converter={StaticResource StringIsNotNullOrEmptyConverter}}" />
+        </VerticalStackLayout>
+
+        <ScrollView x:Name="PageScrollView" Grid.Row="1">
+            <VerticalStackLayout x:Name="RootLayout" Padding="{OnPlatform Default='12,4,12,14', WinUI='20,6,20,16'}" Spacing="{OnPlatform Default='10', WinUI='12'}" MaximumWidthRequest="1480" HorizontalOptions="Fill">
+
+                <!-- Period filter -->
+                <views:PeriodFilterView BindingContext="{Binding Period}" />
 
             <!-- Initial Skeleton Loading Cards -->
             <VerticalStackLayout x:Name="SkeletonSection"
@@ -229,8 +243,9 @@
                         </Grid>
                     </Border>
 
-                    <!-- Old Pending (> 1 Month) Overdue Alert Card -->
+                    <!-- Old Pending (> 1 Month) Overdue Alert Card (visible when toggled ON) -->
                     <Border x:Name="OldPendingAlertCard" Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="2" Padding="14" StrokeShape="RoundRectangle 10" VerticalOptions="Fill"
+                            IsVisible="{Binding ShowOldPending}"
                             BackgroundColor="{AppThemeBinding Light={StaticResource DangerContainer}, Dark={StaticResource DangerContainerDark}}"
                             Stroke="{AppThemeBinding Light={StaticResource DangerText}, Dark={StaticResource DangerTextDark}}">
                         <Border.GestureRecognizers>
@@ -251,18 +266,15 @@
                 </Grid>
 
                 <!-- Salesperson Filter for Pending Queue -->
-                <Border Padding="12" StrokeShape="RoundRectangle 10">
+                <Border x:Name="SalespersonFilterCard" Padding="{OnPlatform Default='12', WinUI='12,10'}" StrokeShape="RoundRectangle 8">
                     <VerticalStackLayout Spacing="6">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                             <Label Grid.Column="0" Text="Filter by Salesperson (Optional)" Style="{StaticResource CardTitle}" FontSize="13" VerticalOptions="Center" />
                             <Button Grid.Column="1"
                                     Text="All Salespeople"
+                                    Style="{StaticResource CompactButtonStyle}"
                                     Command="{Binding ClearSalespersonFilterCommand}"
                                     IsVisible="{Binding HasSalespersonFilter}"
-                                    FontSize="11"
-                                    MinimumWidthRequest="0"
-                                    Padding="10,6"
-                                    BackgroundColor="{AppThemeBinding Light={StaticResource SubtleSurface}, Dark={StaticResource SubtleSurfaceDark}}"
                                     TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
                         </Grid>
                         <views:SearchablePickerView ItemsSource="{Binding Salespeople}"
@@ -274,12 +286,12 @@
                 </Border>
             </VerticalStackLayout>
 
-            <!-- Pending Queues: Stacked vertically on Phone, Side-by-Side on Windows Desktop -->
+            <!-- Pending Queues: Collapsed to single queue when Old PO/GRN is hidden; Side-by-Side on Windows Desktop when shown -->
             <Grid x:Name="PendingSplitGrid"
                   ColumnDefinitions="*"
                   RowDefinitions="Auto,Auto"
                   ColumnSpacing="14"
-                  RowSpacing="14">
+                  RowSpacing="0">
                 <views:DocumentTrackingView x:Name="PendingSection"
                                             Grid.Row="0" Grid.Column="0"
                                             VerticalOptions="Start"
@@ -287,10 +299,12 @@
 
                 <views:DocumentTrackingView x:Name="OldPendingSection"
                                             Grid.Row="1" Grid.Column="0"
+                                            IsVisible="{Binding ShowOldPending}"
                                             VerticalOptions="Start"
                                             BindingContext="{Binding OldDocuments}" />
             </Grid>
 
-        </VerticalStackLayout>
-    </ScrollView>
+            </VerticalStackLayout>
+        </ScrollView>
+    </Grid>
 </ContentPage>

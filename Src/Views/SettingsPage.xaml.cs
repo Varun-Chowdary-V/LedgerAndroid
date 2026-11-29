@@ -17,7 +17,7 @@ public partial class SettingsPage : ContentPage
 
     private void UpdateSplitLayout()
     {
-        var width = PageScrollView.Width;
+        var width = RootGrid.Width > 0 ? RootGrid.Width : PageScrollView.Width;
         if (width <= 0)
             return;
 
@@ -29,8 +29,8 @@ public partial class SettingsPage : ContentPage
         _isWideSplit = wideSplit;
         ResponsiveGridHelper.ConfigureSplitPanels(
             SettingsSplitGrid,
-            LeftSettingsColumn,
-            RightSettingsColumn,
+            CentralHubCard,
+            RetentionCard,
             wideSplit);
     }
 

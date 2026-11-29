@@ -532,6 +532,125 @@ public sealed class CloudHubService : ICloudHubService
         return OperationResult.Ok("Compressed archive saved to Central Hub.");
     }
 
+    public async Task<CloudBillImagesIndexResult> GetBillImagesIndexAsync(CancellationToken ct = default)
+    {
+        var response = await PostAsync<BillImagesIndexResponse>(new Dictionary<string, object?> { ["action"] = "getBillImagesIndex" }, ct);
+        if (response == null || !response.Ok)
+        {
+            return new CloudBillImagesIndexResult
+            {
+                Success = false,
+                ErrorMessage = response?.Error ?? "Failed to load bill image index from Central Hub."
+            };
+        }
+
+        return new CloudBillImagesIndexResult
+        {
+            Success = true,
+            Images = response.Images ?? new List<BillImageAttachment>()
+        };
+    }
+
+    public async Task<CloudBillImageUploadResult> UploadBillImageAsync(BillImageAttachment metadata, byte[] compressedBytes, CancellationToken ct = default)
+    {
+        if (metadata == null || string.IsNullOrWhiteSpace(metadata.Id) || compressedBytes == null || compressedBytes.Length == 0)
+        {
+            return new CloudBillImageUploadResult
+            {
+                Success = false,
+                ErrorMessage = "Compressed bill image payload is invalid."
+            };
+        }
+
+        var payload = new Dictionary<string, object?>
+        {
+            ["action"] = "uploadBillImage",
+            ["metadata"] = metadata,
+            ["base64"] = Convert.ToBase64String(compressedBytes)
+        };
+
+        var response = await PostAsync<BillImageUploadResponse>(payload, ct);
+        if (response == null || !response.Ok)
+        {
+            return new CloudBillImageUploadResult
+            {
+                Success = false,
+                ErrorMessage = response?.Error ?? "Failed to upload compressed bill image to Central Hub."
+            };
+        }
+
+        return new CloudBillImageUploadResult
+        {
+            Success = true,
+            Image = response.Image ?? metadata
+        };
+    }
+
+    public async Task<CloudBillImageFetchResult> GetBillImageAsync(string imageId, string? driveFileId = null, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(imageId))
+        {
+            return new CloudBillImageFetchResult
+            {
+                Success = false,
+                ErrorMessage = "Image ID is required."
+            };
+        }
+
+        var payload = new Dictionary<string, object?>
+        {
+            ["action"] = "getBillImage",
+            ["imageId"] = imageId.Trim(),
+            ["driveFileId"] = string.IsNullOrWhiteSpace(driveFileId) ? null : driveFileId.Trim()
+        };
+
+        var response = await PostAsync<BillImageFetchResponse>(payload, ct);
+        if (response == null || !response.Ok || string.IsNullOrWhiteSpace(response.Base64))
+        {
+            return new CloudBillImageFetchResult
+            {
+                Success = false,
+                ErrorMessage = response?.Error ?? "Could not fetch compressed image from Central Hub."
+            };
+        }
+
+        try
+        {
+            return new CloudBillImageFetchResult
+            {
+                Success = true,
+                CompressedBytes = Convert.FromBase64String(response.Base64)
+            };
+        }
+        catch (FormatException)
+        {
+            return new CloudBillImageFetchResult
+            {
+                Success = false,
+                ErrorMessage = "Compressed image payload from Central Hub was corrupted."
+            };
+        }
+    }
+
+    public async Task<OperationResult> DeleteBillImageAsync(string imageId, string? driveFileId = null, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(imageId))
+            return OperationResult.Fail("Image ID is required.");
+
+        var payload = new Dictionary<string, object?>
+        {
+            ["action"] = "deleteBillImage",
+            ["imageId"] = imageId.Trim(),
+            ["driveFileId"] = string.IsNullOrWhiteSpace(driveFileId) ? null : driveFileId.Trim()
+        };
+
+        var response = await PostAsync<BaseHubResponse>(payload, ct);
+        if (response == null || !response.Ok)
+            return OperationResult.Fail(response?.Error ?? "Failed to remove bill image from Central Hub.");
+
+        return OperationResult.Ok("Bill image removed from Central Hub.");
+    }
+
     private async Task<T?> PostAsync<T>(Dictionary<string, object?> payload, CancellationToken ct) where T : BaseHubResponse, new()
     {
         var hubUrl = GetEffectiveHubUrl();
@@ -736,6 +855,21 @@ public sealed class CloudHubService : ICloudHubService
     private sealed class RetentionArchiveResponse : BaseHubResponse
     {
         public bool HasArchive { get; set; }
+        public string? Base64 { get; set; }
+    }
+
+    private sealed class BillImagesIndexResponse : BaseHubResponse
+    {
+        public List<BillImageAttachment>? Images { get; set; }
+    }
+
+    private sealed class BillImageUploadResponse : BaseHubResponse
+    {
+        public BillImageAttachment? Image { get; set; }
+    }
+
+    private sealed class BillImageFetchResponse : BaseHubResponse
+    {
         public string? Base64 { get; set; }
     }
 }

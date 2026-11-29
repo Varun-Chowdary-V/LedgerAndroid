@@ -21,7 +21,13 @@ public sealed class SalesService : ISalesService
     private readonly IAliasService _aliasService;
     private readonly ICloudHubService? _cloudHub;
     private readonly IReportExportService? _reportExport;
+    private readonly ISessionService? _sessionService;
     private readonly SemaphoreSlim _syncGate = new(1, 1);
+    private readonly SemaphoreSlim _workbookLoadGate = new(1, 1);
+    private readonly SemaphoreSlim _imagesGate = new(1, 1);
+    private readonly object _workbookListLock = new();
+    private static readonly TimeSpan BackgroundMetadataSyncCooldown = TimeSpan.FromMinutes(2);
+    private long _dataVersion = 1;
     private readonly string _cloudBaseCachePath;
     private readonly string _pendingDeltasPath;
     private readonly string _customPartiesPath;
@@ -30,9 +36,18 @@ public sealed class SalesService : ISalesService
     private readonly string _retentionPolicyPath;
     private readonly string _retentionArchivePath;
     private readonly string _retentionArchiveSummaryPath;
+    private readonly string _billImagesIndexPath;
+    private readonly string _billImagesCacheDir;
     private Workbook? _cachedWorkbook;
     private PartyRuleBook? _partyRuleBook;
     private DataRetentionPolicy? _retentionPolicy;
+    private List<BillImageAttachment>? _billImagesIndex;
+    private DateTime _lastImagesIndexSyncUtc = DateTime.MinValue;
+    private DateTime _lastPartyRulesPullAttemptUtc = DateTime.MinValue;
+    private int _partyRulesBackgroundSyncRunning;
+    private DateTime _lastRetentionPullAttemptUtc = DateTime.MinValue;
+    private int _retentionBackgroundSyncRunning;
+    private DateTime _lastArchivePullAttemptUtc = DateTime.MinValue;
     private readonly List<Party> _customParties = new();
     private bool _customMetadataLoaded;
 
@@ -43,7 +58,8 @@ public sealed class SalesService : ISalesService
         ICacheService cacheService,
         IAliasService aliasService,
         ICloudHubService? cloudHub = null,
-        IReportExportService? reportExport = null)
+        IReportExportService? reportExport = null,
+        ISessionService? sessionService = null)
     {
         _mailService = mailService;
         _parser = parser;
@@ -52,6 +68,7 @@ public sealed class SalesService : ISalesService
         _aliasService = aliasService;
         _cloudHub = cloudHub;
         _reportExport = reportExport;
+        _sessionService = sessionService;
 
         var appData = FileSystem.AppDataDirectory;
         _cloudBaseCachePath = Path.Combine(appData, Constants.CloudBaseWorkbookCacheFileName);
@@ -62,39 +79,91 @@ public sealed class SalesService : ISalesService
         _retentionPolicyPath = Path.Combine(appData, Constants.RetentionPolicyFileName);
         _retentionArchivePath = Path.Combine(appData, Constants.RetentionArchiveFileName);
         _retentionArchiveSummaryPath = Path.Combine(appData, Constants.RetentionArchiveSummaryFileName);
+        _billImagesIndexPath = Path.Combine(appData, Constants.BillImagesIndexFileName);
+        _billImagesCacheDir = Path.Combine(appData, Constants.BillImagesCacheDirName);
+    }
+
+    public long DataVersion => Interlocked.Read(ref _dataVersion);
+
+    private void BumpDataVersion() => Interlocked.Increment(ref _dataVersion);
+
+    private Workbook CreateWorkbookSnapshotLocked(Workbook source)
+    {
+        lock (_workbookListLock)
+        {
+            return new Workbook
+            {
+                Sales = source.Sales != null ? new List<Sale>(source.Sales) : new List<Sale>(),
+                SalesHistory = source.SalesHistory != null ? new List<Sale>(source.SalesHistory) : new List<Sale>(),
+                Returns = source.Returns != null ? new List<Return>(source.Returns) : new List<Return>(),
+                Amendments = source.Amendments != null ? new List<Amendment>(source.Amendments) : new List<Amendment>(),
+                LoadedAt = source.LoadedAt,
+                IsValid = source.IsValid,
+                ValidationError = source.ValidationError
+            };
+        }
+    }
+
+    private IReadOnlyList<Party> SnapshotCustomParties()
+    {
+        lock (_workbookListLock)
+            return _customParties.Count == 0 ? Array.Empty<Party>() : _customParties.ToArray();
+    }
+
+    private Task<T> RunWorkbookQueryAsync<T>(Func<Workbook, T> query, CancellationToken ct)
+        => RunWorkbookQueryAsync((wb, _) => query(wb), ct);
+
+    private async Task<T> RunWorkbookQueryAsync<T>(Func<Workbook, IReadOnlyList<Party>, T> query, CancellationToken ct)
+    {
+        var wb = await GetWorkbookAsync(ct).ConfigureAwait(false);
+        var snapshot = CreateWorkbookSnapshotLocked(wb);
+        var parties = SnapshotCustomParties();
+        return await Task.Run(() => query(snapshot, parties), ct).ConfigureAwait(false);
     }
 
     private async Task<Workbook> GetWorkbookAsync(CancellationToken ct)
     {
         await EnsureCustomMetadataLoadedAsync(ct);
 
-        if (_cachedWorkbook != null)
-            return _cachedWorkbook;
+        var cached = _cachedWorkbook;
+        if (cached != null)
+            return cached;
 
-        _cachedWorkbook = await _cacheService.LoadAsync(ct);
-        if (_cachedWorkbook != null)
+        await _workbookLoadGate.WaitAsync(ct);
+        try
         {
-            EnsureIds(_cachedWorkbook);
-            return _cachedWorkbook;
+            if (_cachedWorkbook != null)
+                return _cachedWorkbook;
+
+            _cachedWorkbook = await _cacheService.LoadAsync(ct);
+            if (_cachedWorkbook != null)
+            {
+                EnsureIds(_cachedWorkbook);
+                return _cachedWorkbook;
+            }
+
+            // Initial fetch if cache is empty
+            var refreshResult = await RefreshAsync(ct);
+            if (_cachedWorkbook != null)
+                return _cachedWorkbook;
+
+            return new Workbook { IsValid = false, ValidationError = refreshResult.ErrorMessage ?? "No data available" };
         }
-
-        // Initial fetch if cache is empty
-        var refreshResult = await RefreshAsync(ct);
-        if (_cachedWorkbook != null)
-            return _cachedWorkbook;
-
-        return new Workbook { IsValid = false, ValidationError = refreshResult.ErrorMessage ?? "No data available" };
+        finally
+        {
+            _workbookLoadGate.Release();
+        }
     }
 
-    /// <summary>Ensures valid, trimmed SalespersonIds and deterministic PartyIds for all records in the workbook.</summary>
+    /// <summary>Ensures valid SMN SalespersonIds and deterministic PartyIds for all records in the workbook.</summary>
     private static void EnsureIds(Workbook wb)
     {
         foreach (var sale in wb.Sales)
         {
-            if (string.IsNullOrWhiteSpace(sale.SalespersonId))
-                sale.SalespersonId = IdGenerator.ExtractSalespersonId(sale.SalespersonRaw);
-            else
-                sale.SalespersonId = sale.SalespersonId.Trim().ToUpperInvariant();
+            var validSpId = IdGenerator.NormalizeSalespersonId(sale.SalespersonId);
+            sale.SalespersonId = !string.IsNullOrEmpty(validSpId)
+                ? validSpId
+                : IdGenerator.ExtractSalespersonId(sale.SalespersonRaw);
 
             if (string.IsNullOrWhiteSpace(sale.PartyId))
                 sale.PartyId = IdGenerator.GeneratePartyId(sale.PartyName);
@@ -102,10 +171,10 @@ public sealed class SalesService : ISalesService
 
         foreach (var sale in wb.SalesHistory)
         {
-            if (string.IsNullOrWhiteSpace(sale.SalespersonId))
-                sale.SalespersonId = IdGenerator.ExtractSalespersonId(sale.SalespersonRaw);
-            else
-                sale.SalespersonId = sale.SalespersonId.Trim().ToUpperInvariant();
+            var validSpId = IdGenerator.NormalizeSalespersonId(sale.SalespersonId);
+            sale.SalespersonId = !string.IsNullOrEmpty(validSpId)
+                ? validSpId
+                : IdGenerator.ExtractSalespersonId(sale.SalespersonRaw);
 
             if (string.IsNullOrWhiteSpace(sale.PartyId))
                 sale.PartyId = IdGenerator.GeneratePartyId(sale.PartyName);
@@ -116,10 +185,10 @@ public sealed class SalesService : ISalesService
             if (ret.NetSales > 0)
                 ret.NetSales = -ret.NetSales;
 
-            if (string.IsNullOrWhiteSpace(ret.SalespersonId))
-                ret.SalespersonId = IdGenerator.ExtractSalespersonId(ret.SalespersonRaw);
-            else
-                ret.SalespersonId = ret.SalespersonId.Trim().ToUpperInvariant();
+            var validSpId = IdGenerator.NormalizeSalespersonId(ret.SalespersonId);
+            ret.SalespersonId = !string.IsNullOrEmpty(validSpId)
+                ? validSpId
+                : IdGenerator.ExtractSalespersonId(ret.SalespersonRaw);
 
             if (string.IsNullOrWhiteSpace(ret.PartyId))
                 ret.PartyId = IdGenerator.GeneratePartyId(ret.PartyName);
@@ -132,44 +201,40 @@ public sealed class SalesService : ISalesService
         }
     }
 
-    public async Task<PagedResult<Sale>> GetSalesAsync(SalesFilter filter, CancellationToken ct = default)
-    {
-        var wb = await GetWorkbookAsync(ct);
-        var query = ApplySalesFilters(wb.Sales, filter);
-        return Paginate(query, filter.Page, filter.PageSize);
-    }
+    public Task<PagedResult<Sale>> GetSalesAsync(SalesFilter filter, CancellationToken ct = default)
+        => RunWorkbookQueryAsync(wb => Paginate(ApplySalesFilters(wb.Sales, filter), filter.Page, filter.PageSize), ct);
 
-    public async Task<PagedResult<SaleOrReturnItem>> GetSalesAndReturnsAsync(SalesFilter filter, CancellationToken ct = default)
-    {
-        var wb = await GetWorkbookAsync(ct);
-        var sales = ApplySalesFilters(wb.Sales, filter)
-            .Select(s => new SaleOrReturnItem(s.BillDate, s.NetSales, s.PartyName, s.BillRefNo, SaleItem: s));
-
-        var includeReturns = !filter.PaymentStatus.HasValue && !filter.DeliveryStatus.HasValue;
-        var merged = includeReturns
-            ? sales.Concat(ApplyReturnFilters(wb.Returns, MapToReturnFilter(filter))
-                .Select(r => new SaleOrReturnItem(r.BillDate, -Math.Abs(r.NetSales), r.PartyName, r.BillRefNo, ReturnItem: r)))
-            : sales;
-
-        var sorted = ApplyCombinedOrdering(merged, filter.SortColumn, filter.SortAscending);
-        return Paginate(sorted, filter.Page, filter.PageSize);
-    }
-
-    public async Task<Totals> GetSalesAndReturnsTotalsAsync(SalesFilter filter, CancellationToken ct = default)
-    {
-        var wb = await GetWorkbookAsync(ct);
-        var filteredSales = ApplySalesFilters(wb.Sales, filter).ToList();
-        var includeReturns = !filter.PaymentStatus.HasValue && !filter.DeliveryStatus.HasValue;
-        var filteredReturns = includeReturns
-            ? ApplyReturnFilters(wb.Returns, MapToReturnFilter(filter)).ToList()
-            : new List<Return>();
-
-        return new Totals
+    public Task<PagedResult<SaleOrReturnItem>> GetSalesAndReturnsAsync(SalesFilter filter, CancellationToken ct = default)
+        => RunWorkbookQueryAsync(wb =>
         {
-            BillCount = filteredSales.Count + filteredReturns.Count,
-            NetSalesSum = filteredSales.Sum(s => s.NetSales) + filteredReturns.Sum(r => r.NetSales)
-        };
-    }
+            var sales = ApplySalesFilters(wb.Sales, filter)
+                .Select(s => new SaleOrReturnItem(s.BillDate, s.NetSales, s.PartyName, s.BillRefNo, SaleItem: s));
+
+            var includeReturns = !filter.PaymentStatus.HasValue && !filter.DeliveryStatus.HasValue;
+            var merged = includeReturns
+                ? sales.Concat(ApplyReturnFilters(wb.Returns, MapToReturnFilter(filter))
+                    .Select(r => new SaleOrReturnItem(r.BillDate, -Math.Abs(r.NetSales), r.PartyName, r.BillRefNo, ReturnItem: r)))
+                : sales;
+
+            var sorted = ApplyCombinedOrdering(merged, filter.SortColumn, filter.SortAscending);
+            return Paginate(sorted, filter.Page, filter.PageSize);
+        }, ct);
+
+    public Task<Totals> GetSalesAndReturnsTotalsAsync(SalesFilter filter, CancellationToken ct = default)
+        => RunWorkbookQueryAsync(wb =>
+        {
+            var filteredSales = ApplySalesFilters(wb.Sales, filter).ToList();
+            var includeReturns = !filter.PaymentStatus.HasValue && !filter.DeliveryStatus.HasValue;
+            var filteredReturns = includeReturns
+                ? ApplyReturnFilters(wb.Returns, MapToReturnFilter(filter)).ToList()
+                : new List<Return>();
+
+            return new Totals
+            {
+                BillCount = filteredSales.Count + filteredReturns.Count,
+                NetSalesSum = filteredSales.Sum(s => s.NetSales) + filteredReturns.Sum(r => r.NetSales)
+            };
+        }, ct);
 
     private static ReturnFilter MapToReturnFilter(SalesFilter filter) => new()
     {
@@ -201,227 +266,201 @@ public sealed class SalesService : ISalesService
         };
     }
 
-    public async Task<PagedResult<Sale>> GetSalesHistoryAsync(SalesFilter filter, CancellationToken ct = default)
-    {
-        var wb = await GetWorkbookAsync(ct);
-        var query = ApplySalesFilters(wb.SalesHistory, filter);
-        return Paginate(query, filter.Page, filter.PageSize);
-    }
+    public Task<PagedResult<Sale>> GetSalesHistoryAsync(SalesFilter filter, CancellationToken ct = default)
+        => RunWorkbookQueryAsync(wb => Paginate(ApplySalesFilters(wb.SalesHistory, filter), filter.Page, filter.PageSize), ct);
 
-    public async Task<PagedResult<Return>> GetReturnsAsync(ReturnFilter filter, CancellationToken ct = default)
-    {
-        var wb = await GetWorkbookAsync(ct);
-        var query = ApplyReturnFilters(wb.Returns, filter);
-        return Paginate(query, filter.Page, filter.PageSize);
-    }
+    public Task<PagedResult<Return>> GetReturnsAsync(ReturnFilter filter, CancellationToken ct = default)
+        => RunWorkbookQueryAsync(wb => Paginate(ApplyReturnFilters(wb.Returns, filter), filter.Page, filter.PageSize), ct);
 
-    public async Task<PagedResult<Amendment>> GetAmendmentsAsync(AmendmentFilter filter, CancellationToken ct = default)
-    {
-        var wb = await GetWorkbookAsync(ct);
-        var query = ApplyAmendmentFilters(wb.Amendments, filter, wb.Sales);
-        return Paginate(query, filter.Page, filter.PageSize);
-    }
+    public Task<PagedResult<Amendment>> GetAmendmentsAsync(AmendmentFilter filter, CancellationToken ct = default)
+        => RunWorkbookQueryAsync(wb => Paginate(ApplyAmendmentFilters(wb.Amendments, filter, wb.Sales), filter.Page, filter.PageSize), ct);
 
-    public async Task<Totals> GetSalesTotalsAsync(SalesFilter filter, CancellationToken ct = default)
-    {
-        var wb = await GetWorkbookAsync(ct);
-        var filtered = ApplySalesFilters(wb.Sales, filter).ToList();
-        return new Totals
+    public Task<Totals> GetSalesTotalsAsync(SalesFilter filter, CancellationToken ct = default)
+        => RunWorkbookQueryAsync(wb =>
         {
-            BillCount = filtered.Count,
-            NetSalesSum = filtered.Sum(s => s.NetSales)
-        };
-    }
-
-    public async Task<Totals> GetSalesHistoryTotalsAsync(SalesFilter filter, CancellationToken ct = default)
-    {
-        var wb = await GetWorkbookAsync(ct);
-        var filtered = ApplySalesFilters(wb.SalesHistory, filter).ToList();
-        return new Totals
-        {
-            BillCount = filtered.Count,
-            NetSalesSum = filtered.Sum(s => s.NetSales)
-        };
-    }
-
-    public async Task<Totals> GetReturnsTotalsAsync(ReturnFilter filter, CancellationToken ct = default)
-    {
-        var wb = await GetWorkbookAsync(ct);
-        var filtered = ApplyReturnFilters(wb.Returns, filter).ToList();
-        return new Totals
-        {
-            BillCount = filtered.Count,
-            NetSalesSum = filtered.Sum(r => r.NetSales)
-        };
-    }
-
-    public async Task<Totals> GetAmendmentsTotalsAsync(AmendmentFilter filter, CancellationToken ct = default)
-    {
-        var wb = await GetWorkbookAsync(ct);
-        var filtered = ApplyAmendmentFilters(wb.Amendments, filter, wb.Sales).ToList();
-        return new Totals
-        {
-            BillCount = filtered.Count,
-            NetSalesSum = filtered.Sum(a => a.NetSales)
-        };
-    }
-
-    public async Task<PaymentTotals> GetPaymentTotalsAsync(SalesFilter filter, CancellationToken ct = default)
-    {
-        var wb = await GetWorkbookAsync(ct);
-        var baseFilter = new SalesFilter
-        {
-            SearchText = filter.SearchText,
-            DateFrom = filter.DateFrom,
-            DateTo = filter.DateTo,
-            PartyName = filter.PartyName,
-            PartyId = filter.PartyId,
-            DeliveryStatus = filter.DeliveryStatus,
-            SalespersonId = filter.SalespersonId
-        };
-        var matchingSales = ApplySalesFilters(wb.Sales, baseFilter).ToList();
-        var paid = matchingSales.Where(s => s.PaymentStatus == PaymentStatus.Paid).ToList();
-        var notReceived = matchingSales.Where(s => s.PaymentStatus == PaymentStatus.NotRecorded).ToList();
-
-        return new PaymentTotals
-        {
-            PaidCount = paid.Count,
-            PaidAmount = paid.Sum(s => s.NetSales),
-            NotReceivedCount = notReceived.Count,
-            NotReceivedAmount = notReceived.Sum(s => s.NetSales)
-        };
-    }
-
-    public async Task<IReadOnlyList<SalespersonSummaryCard>> GetSalespersonSummariesAsync(SalesFilter filter, CancellationToken ct = default)
-    {
-        var wb = await GetWorkbookAsync(ct);
-
-        // Apply any date or search filters (excluding SalespersonId so we get all salespeople)
-        var baseFilter = new SalesFilter
-        {
-            SearchText = filter.SearchText,
-            DateFrom = filter.DateFrom,
-            DateTo = filter.DateTo,
-            PartyName = filter.PartyName,
-            PartyId = filter.PartyId,
-            DeliveryStatus = filter.DeliveryStatus
-        };
-        var matchingSales = ApplySalesFilters(wb.Sales, baseFilter).ToList();
-
-        var retFilter = new ReturnFilter
-        {
-            SearchText = filter.SearchText,
-            DateFrom = filter.DateFrom,
-            DateTo = filter.DateTo,
-            PartyName = filter.PartyName,
-            PartyId = filter.PartyId
-        };
-        var matchingReturns = ApplyReturnFilters(wb.Returns, retFilter).ToList();
-
-        // Group sales by SalespersonId
-        var salesBySp = matchingSales
-            .Where(s => !string.IsNullOrWhiteSpace(s.SalespersonId))
-            .GroupBy(s => s.SalespersonId.Trim().ToUpperInvariant(), StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
-
-        // Group returns by SalespersonId
-        var returnsBySp = matchingReturns
-            .Where(r => !string.IsNullOrWhiteSpace(r.SalespersonId))
-            .GroupBy(r => r.SalespersonId.Trim().ToUpperInvariant(), StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
-
-        // Collect all distinct IDs from the alias service and from the workbook
-        var spMap = _aliasService.GetAllSalespeople()
-            .Where(sp => !string.IsNullOrWhiteSpace(sp.Id))
-            .ToDictionary(sp => sp.Id.Trim().ToUpperInvariant(), sp => sp, StringComparer.OrdinalIgnoreCase);
-
-        var allSpIds = new HashSet<string>(spMap.Keys, StringComparer.OrdinalIgnoreCase);
-        foreach (var key in salesBySp.Keys) allSpIds.Add(key);
-        foreach (var key in returnsBySp.Keys) allSpIds.Add(key);
-
-        var cards = new List<SalespersonSummaryCard>();
-
-        foreach (var id in allSpIds.OrderBy(x => x))
-        {
-            spMap.TryGetValue(id, out var sp);
-            var displayName = sp?.DisplayName ?? "";
-
-            salesBySp.TryGetValue(id, out var spSales);
-            spSales ??= new List<Sale>();
-
-            returnsBySp.TryGetValue(id, out var spReturns);
-            spReturns ??= new List<Return>();
-
-            // Skip entries with 0 sales and 0 returns if they are not in the predefined alias list
-            if (spSales.Count == 0 && spReturns.Count == 0 && sp == null)
-                continue;
-
-            // If displayName is empty, try to get salesperson name from the sales rows
-            if (string.IsNullOrWhiteSpace(displayName) && spSales.Count > 0)
+            var filtered = ApplySalesFilters(wb.Sales, filter).ToList();
+            return new Totals
             {
-                var firstRaw = spSales.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s.SalespersonRaw))?.SalespersonRaw ?? "";
-                var parenIdx = firstRaw.IndexOf('-');
-                displayName = parenIdx > 0 ? firstRaw.Substring(0, parenIdx).Trim() : firstRaw.Trim();
-            }
+                BillCount = filtered.Count,
+                NetSalesSum = filtered.Sum(s => s.NetSales)
+            };
+        }, ct);
 
-            var paid = spSales.Where(s => s.PaymentStatus == PaymentStatus.Paid).ToList();
-            var notReceived = spSales.Where(s => s.PaymentStatus == PaymentStatus.NotRecorded).ToList();
-
-            cards.Add(new SalespersonSummaryCard
+    public Task<Totals> GetSalesHistoryTotalsAsync(SalesFilter filter, CancellationToken ct = default)
+        => RunWorkbookQueryAsync(wb =>
+        {
+            var filtered = ApplySalesFilters(wb.SalesHistory, filter).ToList();
+            return new Totals
             {
-                Id = id,
-                DisplayName = displayName,
-                BillCount = spSales.Count,
-                TotalSalesAmount = spSales.Sum(s => s.NetSales),
+                BillCount = filtered.Count,
+                NetSalesSum = filtered.Sum(s => s.NetSales)
+            };
+        }, ct);
+
+    public Task<Totals> GetReturnsTotalsAsync(ReturnFilter filter, CancellationToken ct = default)
+        => RunWorkbookQueryAsync(wb =>
+        {
+            var filtered = ApplyReturnFilters(wb.Returns, filter).ToList();
+            return new Totals
+            {
+                BillCount = filtered.Count,
+                NetSalesSum = filtered.Sum(r => r.NetSales)
+            };
+        }, ct);
+
+    public Task<Totals> GetAmendmentsTotalsAsync(AmendmentFilter filter, CancellationToken ct = default)
+        => RunWorkbookQueryAsync(wb =>
+        {
+            var filtered = ApplyAmendmentFilters(wb.Amendments, filter, wb.Sales).ToList();
+            return new Totals
+            {
+                BillCount = filtered.Count,
+                NetSalesSum = filtered.Sum(a => a.NetSales)
+            };
+        }, ct);
+
+    public Task<PaymentTotals> GetPaymentTotalsAsync(SalesFilter filter, CancellationToken ct = default)
+        => RunWorkbookQueryAsync(wb =>
+        {
+            var baseFilter = new SalesFilter
+            {
+                SearchText = filter.SearchText,
+                DateFrom = filter.DateFrom,
+                DateTo = filter.DateTo,
+                PartyName = filter.PartyName,
+                PartyId = filter.PartyId,
+                DeliveryStatus = filter.DeliveryStatus,
+                SalespersonId = filter.SalespersonId
+            };
+            var matchingSales = ApplySalesFilters(wb.Sales, baseFilter).ToList();
+            var paid = matchingSales.Where(s => s.PaymentStatus == PaymentStatus.Paid).ToList();
+            var notReceived = matchingSales.Where(s => s.PaymentStatus == PaymentStatus.NotRecorded).ToList();
+
+            return new PaymentTotals
+            {
                 PaidCount = paid.Count,
                 PaidAmount = paid.Sum(s => s.NetSales),
                 NotReceivedCount = notReceived.Count,
-                NotReceivedAmount = notReceived.Sum(s => s.NetSales),
-                ReturnsCount = spReturns.Count,
-                ReturnsAmount = spReturns.Sum(r => r.NetSales)
-            });
-        }
+                NotReceivedAmount = notReceived.Sum(s => s.NetSales)
+            };
+        }, ct);
 
-        return cards;
-    }
+    public Task<IReadOnlyList<SalespersonSummaryCard>> GetSalespersonSummariesAsync(SalesFilter filter, CancellationToken ct = default)
+        => RunWorkbookQueryAsync(wb =>
+        {
+            // Apply any date or search filters (excluding SalespersonId so we get all salespeople)
+            var baseFilter = new SalesFilter
+            {
+                SearchText = filter.SearchText,
+                DateFrom = filter.DateFrom,
+                DateTo = filter.DateTo,
+                PartyName = filter.PartyName,
+                PartyId = filter.PartyId,
+                DeliveryStatus = filter.DeliveryStatus
+            };
+            var matchingSales = ApplySalesFilters(wb.Sales, baseFilter).ToList();
 
-    public async Task<IReadOnlyList<string>> GetDistinctPartiesAsync(CancellationToken ct = default)
-    {
-        var wb = await GetWorkbookAsync(ct);
-        var parties = wb.Sales.Select(s => s.PartyName)
+            var retFilter = new ReturnFilter
+            {
+                SearchText = filter.SearchText,
+                DateFrom = filter.DateFrom,
+                DateTo = filter.DateTo,
+                PartyName = filter.PartyName,
+                PartyId = filter.PartyId
+            };
+            var matchingReturns = ApplyReturnFilters(wb.Returns, retFilter).ToList();
+
+            // Group sales by valid SMN SalespersonId
+            var salesBySp = matchingSales
+                .Where(s => IdGenerator.IsValidSalespersonId(s.SalespersonId))
+                .GroupBy(s => IdGenerator.NormalizeSalespersonId(s.SalespersonId), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+
+            // Group returns by valid SMN SalespersonId
+            var returnsBySp = matchingReturns
+                .Where(r => IdGenerator.IsValidSalespersonId(r.SalespersonId))
+                .GroupBy(r => IdGenerator.NormalizeSalespersonId(r.SalespersonId), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+
+            // Collect all distinct valid SMN IDs from the alias service and from the workbook
+            var spMap = _aliasService.GetAllSalespeople()
+                .Where(sp => IdGenerator.IsValidSalespersonId(sp.Id))
+                .ToDictionary(sp => IdGenerator.NormalizeSalespersonId(sp.Id), sp => sp, StringComparer.OrdinalIgnoreCase);
+
+            var allSpIds = new HashSet<string>(spMap.Keys, StringComparer.OrdinalIgnoreCase);
+            foreach (var key in salesBySp.Keys) allSpIds.Add(key);
+            foreach (var key in returnsBySp.Keys) allSpIds.Add(key);
+
+            var cards = new List<SalespersonSummaryCard>();
+
+            foreach (var id in allSpIds.OrderBy(x => x))
+            {
+                spMap.TryGetValue(id, out var sp);
+                var displayName = sp?.DisplayName ?? "";
+
+                salesBySp.TryGetValue(id, out var spSales);
+                spSales ??= new List<Sale>();
+
+                returnsBySp.TryGetValue(id, out var spReturns);
+                spReturns ??= new List<Return>();
+
+                // Skip entries with 0 sales and 0 returns if they are not in the predefined alias list
+                if (spSales.Count == 0 && spReturns.Count == 0 && sp == null)
+                    continue;
+
+                // If displayName is empty, try to get salesperson name from the sales rows
+                if (string.IsNullOrWhiteSpace(displayName) && spSales.Count > 0)
+                {
+                    var firstRaw = spSales.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s.SalespersonRaw))?.SalespersonRaw ?? "";
+                    var parenIdx = firstRaw.IndexOf('-');
+                    displayName = parenIdx > 0 ? firstRaw.Substring(0, parenIdx).Trim() : firstRaw.Trim();
+                }
+
+                var paid = spSales.Where(s => s.PaymentStatus == PaymentStatus.Paid).ToList();
+                var notReceived = spSales.Where(s => s.PaymentStatus == PaymentStatus.NotRecorded).ToList();
+
+                cards.Add(new SalespersonSummaryCard
+                {
+                    Id = id,
+                    DisplayName = displayName,
+                    BillCount = spSales.Count,
+                    TotalSalesAmount = spSales.Sum(s => s.NetSales),
+                    PaidCount = paid.Count,
+                    PaidAmount = paid.Sum(s => s.NetSales),
+                    NotReceivedCount = notReceived.Count,
+                    NotReceivedAmount = notReceived.Sum(s => s.NetSales),
+                    ReturnsCount = spReturns.Count,
+                    ReturnsAmount = spReturns.Sum(r => r.NetSales)
+                });
+            }
+
+            return (IReadOnlyList<SalespersonSummaryCard>)cards;
+        }, ct);
+
+    public Task<IReadOnlyList<string>> GetDistinctPartiesAsync(CancellationToken ct = default)
+        => RunWorkbookQueryAsync(wb => (IReadOnlyList<string>)wb.Sales.Select(s => s.PartyName)
             .Concat(wb.SalesHistory.Select(s => s.PartyName))
             .Concat(wb.Returns.Select(r => r.PartyName))
             .Concat(wb.Amendments.Select(a => a.PartyName))
             .Where(p => !string.IsNullOrWhiteSpace(p))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(p => p)
-            .ToList();
+            .ToList(), ct);
 
-        return parties;
-    }
-
-    public async Task<IReadOnlyList<Party>> GetDistinctPartyListAsync(CancellationToken ct = default)
-    {
-        var wb = await GetWorkbookAsync(ct);
-        var parties = wb.Sales.Select(s => new Party { Id = s.PartyId, Name = s.PartyName })
+    public Task<IReadOnlyList<Party>> GetDistinctPartyListAsync(CancellationToken ct = default)
+        => RunWorkbookQueryAsync((wb, customParties) => (IReadOnlyList<Party>)wb.Sales.Select(s => new Party { Id = s.PartyId, Name = s.PartyName })
             .Concat(wb.SalesHistory.Select(s => new Party { Id = s.PartyId, Name = s.PartyName }))
             .Concat(wb.Returns.Select(r => new Party { Id = r.PartyId, Name = r.PartyName }))
             .Concat(wb.Amendments.Select(a => new Party { Id = a.PartyId, Name = a.PartyName }))
-            .Concat(_customParties)
+            .Concat(customParties)
             .Where(p => !string.IsNullOrWhiteSpace(p.Id))
             .GroupBy(p => p.Id, StringComparer.OrdinalIgnoreCase)
             .Select(g => g.First())
             .OrderBy(p => p.Name)
-            .ToList();
+            .ToList(), ct);
 
-        return parties;
-    }
-
-    public async Task<IReadOnlyList<Sale>> GetAllSalesForLookupAsync(CancellationToken ct = default)
-    {
-        var wb = await GetWorkbookAsync(ct);
-        return wb.Sales.OrderByDescending(s => s.BillDate).Take(300).ToList();
-    }
+    public Task<IReadOnlyList<Sale>> GetAllSalesForLookupAsync(CancellationToken ct = default)
+        => RunWorkbookQueryAsync(wb => (IReadOnlyList<Sale>)wb.Sales.OrderByDescending(s => s.BillDate).Take(300).ToList(), ct);
 
     public async Task<OperationResult> AddSaleAsync(Sale sale, CancellationToken ct = default)
     {
@@ -444,8 +483,13 @@ public sealed class SalesService : ISalesService
         if (string.IsNullOrWhiteSpace(sale.Month))
             sale.Month = sale.BillDate.ToString("MMM-yyyy").ToUpperInvariant();
 
-        wb.Sales.Insert(0, sale);
-        await _cacheService.SaveAsync(wb, ct);
+        Workbook snapshotToSave;
+        lock (_workbookListLock)
+        {
+            wb.Sales.Insert(0, sale);
+            snapshotToSave = CreateWorkbookSnapshotLocked(wb);
+        }
+        await _cacheService.SaveAsync(snapshotToSave, ct);
 
         var synced = await RecordAndSyncDeltaAsync(new CentralDeltaRecord
         {
@@ -490,7 +534,7 @@ public sealed class SalesService : ISalesService
             matching.PaymentDate = null;
         }
 
-        await _cacheService.SaveAsync(wb, ct);
+        await _cacheService.SaveAsync(CreateWorkbookSnapshotLocked(wb), ct);
 
         var synced = await RecordAndSyncDeltaAsync(new CentralDeltaRecord
         {
@@ -543,7 +587,7 @@ public sealed class SalesService : ISalesService
         if (!string.IsNullOrWhiteSpace(matching.GrnNumber) || !string.IsNullOrWhiteSpace(matching.PoNumber))
             matching.GrnRequired = GrnRequired.Yes;
 
-        await _cacheService.SaveAsync(wb, ct);
+        await _cacheService.SaveAsync(CreateWorkbookSnapshotLocked(wb), ct);
 
         var synced = await RecordAndSyncDeltaAsync(new CentralDeltaRecord
         {
@@ -589,8 +633,13 @@ public sealed class SalesService : ISalesService
 
         ret.NetSales = -Math.Abs(ret.NetSales);
 
-        wb.Returns.Insert(0, ret);
-        await _cacheService.SaveAsync(wb, ct);
+        Workbook snapshotToSave;
+        lock (_workbookListLock)
+        {
+            wb.Returns.Insert(0, ret);
+            snapshotToSave = CreateWorkbookSnapshotLocked(wb);
+        }
+        await _cacheService.SaveAsync(snapshotToSave, ct);
 
         var synced = await RecordAndSyncDeltaAsync(new CentralDeltaRecord
         {
@@ -619,8 +668,13 @@ public sealed class SalesService : ISalesService
         if (string.IsNullOrWhiteSpace(amendment.PartyId) && !string.IsNullOrWhiteSpace(amendment.PartyName))
             amendment.PartyId = IdGenerator.GeneratePartyId(amendment.PartyName);
 
-        wb.Amendments.Insert(0, amendment);
-        await _cacheService.SaveAsync(wb, ct);
+        Workbook snapshotToSave;
+        lock (_workbookListLock)
+        {
+            wb.Amendments.Insert(0, amendment);
+            snapshotToSave = CreateWorkbookSnapshotLocked(wb);
+        }
+        await _cacheService.SaveAsync(snapshotToSave, ct);
 
         var synced = await RecordAndSyncDeltaAsync(new CentralDeltaRecord
         {
@@ -645,11 +699,17 @@ public sealed class SalesService : ISalesService
         var partyId = string.IsNullOrWhiteSpace(party.Id) ? IdGenerator.GeneratePartyId(party.Name) : party.Id.Trim().ToUpperInvariant();
         var newParty = new Party { Id = partyId, Name = party.Name.Trim() };
 
-        if (!_customParties.Any(p => string.Equals(p.Id, partyId, StringComparison.OrdinalIgnoreCase)))
+        List<Party>? partiesSnapshot = null;
+        lock (_workbookListLock)
         {
-            _customParties.Add(newParty);
-            await SaveJsonListAsync(_customPartiesPath, _customParties, ct);
+            if (!_customParties.Any(p => string.Equals(p.Id, partyId, StringComparison.OrdinalIgnoreCase)))
+            {
+                _customParties.Add(newParty);
+                partiesSnapshot = _customParties.ToList();
+            }
         }
+        if (partiesSnapshot != null)
+            await SaveJsonListAsync(_customPartiesPath, partiesSnapshot, ct);
 
         var synced = await RecordAndSyncDeltaAsync(new CentralDeltaRecord
         {
@@ -670,10 +730,14 @@ public sealed class SalesService : ISalesService
         if (salesperson == null || string.IsNullOrWhiteSpace(salesperson.Id) || string.IsNullOrWhiteSpace(salesperson.DisplayName))
             return OperationResult.Fail("Salesman ID and Display Name are required.");
 
+        var normalizedId = IdGenerator.NormalizeSalespersonId(salesperson.Id);
+        if (string.IsNullOrEmpty(normalizedId))
+            return OperationResult.Fail("Salesman ID must start with 'SMN' followed by numbers (e.g. SMN00008).");
+
         await EnsureCustomMetadataLoadedAsync(ct);
         var normalized = new Salesperson
         {
-            Id = salesperson.Id.Trim().ToUpperInvariant(),
+            Id = normalizedId,
             DisplayName = salesperson.DisplayName.Trim(),
             Aliases = salesperson.Aliases ?? Array.Empty<string>(),
             IsAdminOnly = salesperson.IsAdminOnly
@@ -696,67 +760,63 @@ public sealed class SalesService : ISalesService
             : $"Salesman '{normalized.DisplayWithId}' registered locally.");
     }
 
-    public async Task<IReadOnlyList<string>> GetDistinctSalespeopleAsync(CancellationToken ct = default)
-    {
-        var wb = await GetWorkbookAsync(ct);
-        var salespersonIds = wb.Sales.Select(s => s.SalespersonId)
+    public Task<IReadOnlyList<string>> GetDistinctSalespeopleAsync(CancellationToken ct = default)
+        => RunWorkbookQueryAsync(wb => (IReadOnlyList<string>)wb.Sales.Select(s => s.SalespersonId)
             .Concat(wb.SalesHistory.Select(s => s.SalespersonId))
             .Concat(wb.Returns.Select(r => r.SalespersonId))
-            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(IdGenerator.NormalizeSalespersonId)
+            .Where(id => !string.IsNullOrEmpty(id))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(id => id)
-            .ToList();
+            .ToList(), ct);
 
-        return salespersonIds;
-    }
-
-    public async Task<IReadOnlyList<MonthOption>> GetAvailableMonthsAsync(string? salespersonId = null, CancellationToken ct = default)
-    {
-        var wb = await GetWorkbookAsync(ct);
-        var monthSet = new HashSet<(int Year, int Month)>();
-        var targetSp = string.IsNullOrWhiteSpace(salespersonId) ? null : salespersonId.Trim();
-
-        IEnumerable<Sale> sales = wb.Sales;
-        IEnumerable<Return> returns = wb.Returns;
-        IEnumerable<Amendment> amendments = wb.Amendments;
-
-        if (targetSp != null)
+    public Task<IReadOnlyList<MonthOption>> GetAvailableMonthsAsync(string? salespersonId = null, CancellationToken ct = default)
+        => RunWorkbookQueryAsync(wb =>
         {
-            var matchedSales = sales.Where(s => string.Equals(s.SalespersonId?.Trim(), targetSp, StringComparison.OrdinalIgnoreCase)).ToList();
-            sales = matchedSales;
-            returns = returns.Where(r => string.Equals(r.SalespersonId?.Trim(), targetSp, StringComparison.OrdinalIgnoreCase));
+            var monthSet = new HashSet<(int Year, int Month)>();
+            var targetSp = string.IsNullOrWhiteSpace(salespersonId) ? null : salespersonId.Trim();
 
-            var spBills = matchedSales
-                .Select(s => s.BillRefNo)
-                .Where(b => !string.IsNullOrWhiteSpace(b))
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            amendments = amendments.Where(a => spBills.Contains(a.BillRefNo));
-        }
+            IEnumerable<Sale> sales = wb.Sales;
+            IEnumerable<Return> returns = wb.Returns;
+            IEnumerable<Amendment> amendments = wb.Amendments;
 
-        foreach (var s in sales)
-        {
-            if (s.BillDate.Year >= 2000)
-                monthSet.Add((s.BillDate.Year, s.BillDate.Month));
-        }
+            if (targetSp != null)
+            {
+                var matchedSales = sales.Where(s => string.Equals(s.SalespersonId?.Trim(), targetSp, StringComparison.OrdinalIgnoreCase)).ToList();
+                sales = matchedSales;
+                returns = returns.Where(r => string.Equals(r.SalespersonId?.Trim(), targetSp, StringComparison.OrdinalIgnoreCase));
 
-        foreach (var r in returns)
-        {
-            if (r.BillDate.Year >= 2000)
-                monthSet.Add((r.BillDate.Year, r.BillDate.Month));
-        }
+                var spBills = matchedSales
+                    .Select(s => s.BillRefNo)
+                    .Where(b => !string.IsNullOrWhiteSpace(b))
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                amendments = amendments.Where(a => spBills.Contains(a.BillRefNo));
+            }
 
-        foreach (var a in amendments)
-        {
-            if (a.BillDate.Year >= 2000)
-                monthSet.Add((a.BillDate.Year, a.BillDate.Month));
-        }
+            foreach (var s in sales)
+            {
+                if (s.BillDate.Year >= 2000)
+                    monthSet.Add((s.BillDate.Year, s.BillDate.Month));
+            }
 
-        return monthSet
-            .OrderByDescending(m => m.Year)
-            .ThenByDescending(m => m.Month)
-            .Select(m => new MonthOption(m.Year, m.Month))
-            .ToList();
-    }
+            foreach (var r in returns)
+            {
+                if (r.BillDate.Year >= 2000)
+                    monthSet.Add((r.BillDate.Year, r.BillDate.Month));
+            }
+
+            foreach (var a in amendments)
+            {
+                if (a.BillDate.Year >= 2000)
+                    monthSet.Add((a.BillDate.Year, a.BillDate.Month));
+            }
+
+            return (IReadOnlyList<MonthOption>)monthSet
+                .OrderByDescending(m => m.Year)
+                .ThenByDescending(m => m.Month)
+                .Select(m => new MonthOption(m.Year, m.Month))
+                .ToList();
+        }, ct);
 
     public async Task<RefreshResult> RefreshAsync(CancellationToken ct = default)
     {
@@ -885,6 +945,8 @@ public sealed class SalesService : ISalesService
             {
                 duplicatesRemoved += WorkbookMergeHelper.DeduplicateWorkbook(finalWorkbook);
             }
+
+            EnsureIds(finalWorkbook);
 
             var retentionResult = await ApplyRetentionAndArchiveInternalAsync(
                 finalWorkbook,
@@ -1074,9 +1136,10 @@ public sealed class SalesService : ISalesService
             if (fetch.UpdatedUtc.HasValue)
                 Preferences.Default.Set(Constants.CloudWorkbookUpdatedUtcPrefKey, fetch.UpdatedUtc.Value.ToString("O"));
 
-            // 3. Sync Admin Party PO/GRN Rules & Retention Policy alongside workbook refresh
+            // 3. Sync Admin Party PO/GRN Rules, Retention Policy & compressed Bill Images alongside refresh
             await SyncPartyRuleBookWithCloudAsync(pushIfNeeded: false, ct);
             var activePolicy = await SyncRetentionPolicyWithCloudAsync(pushIfNeeded: false, ct) ?? _retentionPolicy ?? DataRetentionPolicy.CreateDefault();
+            await SyncBillImagesWithCloudAsync(pushPending: true, ct);
 
             // 4. Overlay mobile deltas stored on Google Drive plus any remaining offline pending deltas.
             var cloudDeltas = await _cloudHub.GetDeltasAsync(activeVersion, ct);
@@ -1259,6 +1322,7 @@ public sealed class SalesService : ISalesService
 
         await _cacheService.SaveAsync(workbook, ct);
         _cachedWorkbook = workbook;
+        BumpDataVersion();
 
         string? retentionNote = retentionResult is { TotalRetentionAffected: > 0 }
             ? (retentionResult.ActionApplied == DataRetentionAction.Compress
@@ -1306,20 +1370,39 @@ public sealed class SalesService : ISalesService
                 return;
 
             var parties = await LoadJsonListAsync<Party>(_customPartiesPath, ct);
-            foreach (var p in parties)
+            lock (_workbookListLock)
             {
-                if (!string.IsNullOrWhiteSpace(p.Id) &&
-                    !_customParties.Any(existing => existing.Id.Equals(p.Id, StringComparison.OrdinalIgnoreCase)))
+                foreach (var p in parties)
                 {
-                    _customParties.Add(p);
+                    if (!string.IsNullOrWhiteSpace(p.Id) &&
+                        !_customParties.Any(existing => existing.Id.Equals(p.Id, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        _customParties.Add(p);
+                    }
                 }
             }
 
             var salespeople = await LoadJsonListAsync<Salesperson>(_customSalespeoplePath, ct);
+            bool prunedInvalidSalespeople = false;
             foreach (var sp in salespeople)
             {
-                if (!string.IsNullOrWhiteSpace(sp.Id))
-                    _aliasService.AddSalesperson(sp);
+                var validSpId = IdGenerator.NormalizeSalespersonId(sp.Id);
+                if (string.IsNullOrEmpty(validSpId))
+                {
+                    prunedInvalidSalespeople = true;
+                    continue;
+                }
+
+                sp.Id = validSpId;
+                _aliasService.AddSalesperson(sp);
+            }
+
+            if (prunedInvalidSalespeople)
+            {
+                var cleanList = salespeople
+                    .Where(sp => IdGenerator.IsValidSalespersonId(sp.Id))
+                    .ToList();
+                await SaveJsonListAsync(_customSalespeoplePath, cleanList, ct);
             }
 
             _partyRuleBook = await LoadJsonObjectAsync<PartyRuleBook>(_partyRulesPath, ct) ?? PartyRuleBook.CreateDefault();
@@ -1353,6 +1436,7 @@ public sealed class SalesService : ISalesService
 
     private async Task<bool> RecordAndSyncDeltaAsync(CentralDeltaRecord delta, CancellationToken ct)
     {
+        BumpDataVersion();
         await _syncGate.WaitAsync(ct);
         try
         {
@@ -1435,74 +1519,98 @@ public sealed class SalesService : ISalesService
         switch (delta.Kind)
         {
             case DeltaKind.AddSale when delta.Sale != null:
-                wb.Sales.RemoveAll(s =>
-                    s.BillRefNo.Equals(delta.Sale.BillRefNo, StringComparison.OrdinalIgnoreCase) &&
-                    s.BillDate.Date == delta.Sale.BillDate.Date);
-                wb.Sales.Insert(0, delta.Sale);
+                lock (_workbookListLock)
+                {
+                    wb.Sales.RemoveAll(s =>
+                        s.BillRefNo.Equals(delta.Sale.BillRefNo, StringComparison.OrdinalIgnoreCase) &&
+                        s.BillDate.Date == delta.Sale.BillDate.Date);
+                    wb.Sales.Insert(0, delta.Sale);
+                }
                 break;
 
             case DeltaKind.UpdatePayment when !string.IsNullOrWhiteSpace(delta.BillRefNo):
-                var target = wb.Sales.FirstOrDefault(s =>
-                    s.BillRefNo.Equals(delta.BillRefNo.Trim(), StringComparison.OrdinalIgnoreCase));
-                if (target != null)
+                lock (_workbookListLock)
                 {
-                    if (delta.PaymentStatus == PaymentStatus.Paid)
+                    var target = wb.Sales.FirstOrDefault(s =>
+                        s.BillRefNo.Equals(delta.BillRefNo.Trim(), StringComparison.OrdinalIgnoreCase));
+                    if (target != null)
                     {
-                        target.PaymentAmount = delta.PaymentAmount > 0 ? delta.PaymentAmount : target.NetSales;
-                        target.PaymentDate = delta.PaymentDate ?? DateTime.Today;
-                    }
-                    else
-                    {
-                        target.PaymentAmount = null;
-                        target.PaymentDate = null;
+                        if (delta.PaymentStatus == PaymentStatus.Paid)
+                        {
+                            target.PaymentAmount = delta.PaymentAmount > 0 ? delta.PaymentAmount : target.NetSales;
+                            target.PaymentDate = delta.PaymentDate ?? DateTime.Today;
+                        }
+                        else
+                        {
+                            target.PaymentAmount = null;
+                            target.PaymentDate = null;
+                        }
                     }
                 }
                 break;
 
             case DeltaKind.UpdateDocuments when !string.IsNullOrWhiteSpace(delta.BillRefNo):
-                var docTarget = (delta.BillDate.HasValue
-                        ? wb.Sales.FirstOrDefault(s =>
-                            s.BillRefNo.Equals(delta.BillRefNo.Trim(), StringComparison.OrdinalIgnoreCase) &&
-                            s.BillDate.Date == delta.BillDate.Value.Date)
-                        : null)
-                    ?? wb.Sales.FirstOrDefault(s =>
-                        s.BillRefNo.Equals(delta.BillRefNo.Trim(), StringComparison.OrdinalIgnoreCase));
-                if (docTarget != null)
+                lock (_workbookListLock)
                 {
-                    if (delta.DeliveryStatus.HasValue)
-                        docTarget.DeliveryStatus = delta.DeliveryStatus.Value;
-                    docTarget.PoNumber = delta.PoNumber?.Trim() ?? string.Empty;
-                    docTarget.GrnNumber = delta.GrnNumber?.Trim() ?? string.Empty;
-                    docTarget.GrnDate = delta.GrnDate;
-                    docTarget.GrnAmount = delta.GrnAmount;
-                    if (!string.IsNullOrWhiteSpace(docTarget.GrnNumber) || !string.IsNullOrWhiteSpace(docTarget.PoNumber))
-                        docTarget.GrnRequired = GrnRequired.Yes;
+                    var docTarget = (delta.BillDate.HasValue
+                            ? wb.Sales.FirstOrDefault(s =>
+                                s.BillRefNo.Equals(delta.BillRefNo.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                                s.BillDate.Date == delta.BillDate.Value.Date)
+                            : null)
+                        ?? wb.Sales.FirstOrDefault(s =>
+                            s.BillRefNo.Equals(delta.BillRefNo.Trim(), StringComparison.OrdinalIgnoreCase));
+                    if (docTarget != null)
+                    {
+                        if (delta.DeliveryStatus.HasValue)
+                            docTarget.DeliveryStatus = delta.DeliveryStatus.Value;
+                        docTarget.PoNumber = delta.PoNumber?.Trim() ?? string.Empty;
+                        docTarget.GrnNumber = delta.GrnNumber?.Trim() ?? string.Empty;
+                        docTarget.GrnDate = delta.GrnDate;
+                        docTarget.GrnAmount = delta.GrnAmount;
+                        if (!string.IsNullOrWhiteSpace(docTarget.GrnNumber) || !string.IsNullOrWhiteSpace(docTarget.PoNumber))
+                            docTarget.GrnRequired = GrnRequired.Yes;
+                    }
                 }
                 break;
 
             case DeltaKind.AddReturn when delta.Return != null:
-                wb.Returns.RemoveAll(r =>
-                    r.BillRefNo.Equals(delta.Return.BillRefNo, StringComparison.OrdinalIgnoreCase) &&
-                    r.BillDate.Date == delta.Return.BillDate.Date);
-                wb.Returns.Insert(0, delta.Return);
-                break;
-
-            case DeltaKind.AddAmendment when delta.Amendment != null:
-                wb.Amendments.RemoveAll(a =>
-                    a.BillRefNo.Equals(delta.Amendment.BillRefNo, StringComparison.OrdinalIgnoreCase) &&
-                    a.BillDate.Date == delta.Amendment.BillDate.Date);
-                wb.Amendments.Insert(0, delta.Amendment);
-                break;
-
-            case DeltaKind.AddParty when delta.Party != null && !string.IsNullOrWhiteSpace(delta.Party.Id):
-                if (!_customParties.Any(p => p.Id.Equals(delta.Party.Id, StringComparison.OrdinalIgnoreCase)))
+                lock (_workbookListLock)
                 {
-                    _customParties.Add(delta.Party);
-                    await SaveJsonListAsync(_customPartiesPath, _customParties, ct);
+                    wb.Returns.RemoveAll(r =>
+                        r.BillRefNo.Equals(delta.Return.BillRefNo, StringComparison.OrdinalIgnoreCase) &&
+                        r.BillDate.Date == delta.Return.BillDate.Date);
+                    wb.Returns.Insert(0, delta.Return);
                 }
                 break;
 
-            case DeltaKind.AddSalesperson when delta.Salesperson != null && !string.IsNullOrWhiteSpace(delta.Salesperson.Id):
+            case DeltaKind.AddAmendment when delta.Amendment != null:
+                lock (_workbookListLock)
+                {
+                    wb.Amendments.RemoveAll(a =>
+                        a.BillRefNo.Equals(delta.Amendment.BillRefNo, StringComparison.OrdinalIgnoreCase) &&
+                        a.BillDate.Date == delta.Amendment.BillDate.Date);
+                    wb.Amendments.Insert(0, delta.Amendment);
+                }
+                break;
+
+            case DeltaKind.AddParty when delta.Party != null && !string.IsNullOrWhiteSpace(delta.Party.Id):
+            {
+                List<Party>? partiesSnapshot = null;
+                lock (_workbookListLock)
+                {
+                    if (!_customParties.Any(p => p.Id.Equals(delta.Party.Id, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        _customParties.Add(delta.Party);
+                        partiesSnapshot = _customParties.ToList();
+                    }
+                }
+                if (partiesSnapshot != null)
+                    await SaveJsonListAsync(_customPartiesPath, partiesSnapshot, ct);
+                break;
+            }
+
+            case DeltaKind.AddSalesperson when delta.Salesperson != null && IdGenerator.IsValidSalespersonId(delta.Salesperson.Id):
+                delta.Salesperson.Id = IdGenerator.NormalizeSalespersonId(delta.Salesperson.Id);
                 _aliasService.AddSalesperson(delta.Salesperson);
                 await PersistCustomSalespersonAsync(delta.Salesperson, ct);
                 break;
@@ -1963,74 +2071,215 @@ public sealed class SalesService : ISalesService
 
     public async Task<IReadOnlyList<PartyGroupSummary>> GetDiscoveredPartyGroupsAsync(CancellationToken ct = default)
     {
-        var wb = await GetWorkbookAsync(ct);
-        var rules = await GetPartyRuleBookAsync(ct);
-
-        var grouped = new Dictionary<string, (string DisplayName, int Count, HashSet<string> Branches)>(StringComparer.OrdinalIgnoreCase);
-
-        void AddPartyName(string? name, bool countBill)
+        var rules = await GetPartyRuleBookAsync(ct).ConfigureAwait(false);
+        return await RunWorkbookQueryAsync((wb, customParties) =>
         {
-            if (string.IsNullOrWhiteSpace(name))
-                return;
+            var grouped = new Dictionary<string, (string DisplayName, int Count, HashSet<string> Branches)>(StringComparer.OrdinalIgnoreCase);
 
-            var parts = PartyNameParser.Parse(name);
-            if (string.IsNullOrWhiteSpace(parts.GroupKey))
-                return;
-
-            if (!grouped.TryGetValue(parts.GroupKey, out var entry))
+            void AddPartyName(string? name, bool countBill)
             {
-                entry = (parts.GroupDisplayName, 0, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+                if (string.IsNullOrWhiteSpace(name))
+                    return;
+
+                var parts = PartyNameParser.Parse(name);
+                if (string.IsNullOrWhiteSpace(parts.GroupKey))
+                    return;
+
+                if (!grouped.TryGetValue(parts.GroupKey, out var entry))
+                {
+                    entry = (parts.GroupDisplayName, 0, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+                }
+
+                if (countBill)
+                    entry.Count++;
+
+                if (!string.IsNullOrWhiteSpace(parts.LocationDisplay))
+                    entry.Branches.Add(parts.LocationDisplay);
+
+                grouped[parts.GroupKey] = entry;
             }
 
-            if (countBill)
-                entry.Count++;
+            foreach (var sale in wb.Sales)
+                AddPartyName(sale.PartyName, countBill: true);
 
-            if (!string.IsNullOrWhiteSpace(parts.LocationDisplay))
-                entry.Branches.Add(parts.LocationDisplay);
+            foreach (var party in customParties)
+                AddPartyName(party.Name, countBill: false);
 
-            grouped[parts.GroupKey] = entry;
-        }
+            foreach (var groupRule in rules.GroupRules)
+            {
+                if (!string.IsNullOrWhiteSpace(groupRule.GroupKey) && !grouped.ContainsKey(groupRule.GroupKey))
+                    grouped[groupRule.GroupKey] = (groupRule.DisplayName, 0, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+            }
 
-        foreach (var sale in wb.Sales)
-            AddPartyName(sale.PartyName, countBill: true);
+            var result = new List<PartyGroupSummary>(grouped.Count);
+            foreach (var kv in grouped)
+            {
+                var explicitRule = rules.GroupRules.FirstOrDefault(r => r.GroupKey.Equals(kv.Key, StringComparison.OrdinalIgnoreCase));
+                var activeMode = explicitRule?.Mode ?? rules.DefaultOtherPartiesMode ?? DocumentRequirementMode.NotRequired;
 
-        foreach (var party in _customParties)
-            AddPartyName(party.Name, countBill: false);
+                result.Add(new PartyGroupSummary(
+                    kv.Key,
+                    explicitRule?.DisplayName ?? kv.Value.DisplayName,
+                    activeMode,
+                    explicitRule != null,
+                    kv.Value.Count,
+                    kv.Value.Branches.Count,
+                    kv.Value.Branches.OrderBy(b => b).Take(5).ToList()));
+            }
 
-        foreach (var groupRule in rules.GroupRules)
+            return (IReadOnlyList<PartyGroupSummary>)result
+                .OrderBy(g => g.ActiveMode.GetSortRank())
+                .ThenByDescending(g => g.IsExplicitRule)
+                .ThenByDescending(g => g.TotalBillsCount)
+                .ThenBy(g => g.DisplayName, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }, ct).ConfigureAwait(false);
+    }
+
+    public Task<LedgerDateBounds> GetLedgerDateBoundsAsync(string? salespersonId = null, CancellationToken ct = default)
+        => RunWorkbookQueryAsync(wb =>
         {
-            if (!string.IsNullOrWhiteSpace(groupRule.GroupKey) && !grouped.ContainsKey(groupRule.GroupKey))
-                grouped[groupRule.GroupKey] = (groupRule.DisplayName, 0, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-        }
+            var targetSp = string.IsNullOrWhiteSpace(salespersonId) ? null : salespersonId.Trim();
 
-        var result = new List<PartyGroupSummary>(grouped.Count);
-        foreach (var kv in grouped)
+            DateTime? minDate = null;
+            DateTime? maxDate = null;
+
+            void Track(DateTime dt)
+            {
+                if (dt.Year < 2000)
+                    return;
+                var d = dt.Date;
+                if (!minDate.HasValue || d < minDate.Value) minDate = d;
+                if (!maxDate.HasValue || d > maxDate.Value) maxDate = d;
+            }
+
+            IEnumerable<Sale> sales = wb.Sales;
+            IEnumerable<Return> returns = wb.Returns;
+            IEnumerable<Amendment> amendments = wb.Amendments;
+
+            if (targetSp != null)
+            {
+                var spSales = sales.Where(s => string.Equals(s.SalespersonId?.Trim(), targetSp, StringComparison.OrdinalIgnoreCase)).ToList();
+                sales = spSales;
+                returns = returns.Where(r => string.Equals(r.SalespersonId?.Trim(), targetSp, StringComparison.OrdinalIgnoreCase));
+                var spBills = spSales.Select(s => s.BillRefNo).Where(b => !string.IsNullOrWhiteSpace(b)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                amendments = amendments.Where(a => spBills.Contains(a.BillRefNo));
+            }
+
+            foreach (var s in sales) Track(s.BillDate);
+            foreach (var r in returns) Track(r.BillDate);
+            foreach (var a in amendments) Track(a.BillDate);
+
+            return new LedgerDateBounds(minDate, maxDate);
+        }, ct);
+
+    public async Task<LedgerExportSnapshot> GetLedgerExportSnapshotAsync(SalesFilter filter, CancellationToken ct = default)
+    {
+        var rules = await GetPartyRuleBookAsync(ct).ConfigureAwait(false);
+        return await RunWorkbookQueryAsync(wb =>
         {
-            var explicitRule = rules.GroupRules.FirstOrDefault(r => r.GroupKey.Equals(kv.Key, StringComparison.OrdinalIgnoreCase));
-            var activeMode = explicitRule?.Mode ?? rules.DefaultOtherPartiesMode ?? DocumentRequirementMode.NotRequired;
+            var allSalesItems = BuildDocumentTrackingItems(wb, rules, filter, includeNotRequired: true)
+                .OrderByDescending(i => i.SaleItem.BillDate)
+                .ThenBy(i => i.SaleItem.BillRefNo, StringComparer.OrdinalIgnoreCase)
+                .ToList();
 
-            result.Add(new PartyGroupSummary(
-                kv.Key,
-                explicitRule?.DisplayName ?? kv.Value.DisplayName,
-                activeMode,
-                explicitRule != null,
-                kv.Value.Count,
-                kv.Value.Branches.Count,
-                kv.Value.Branches.OrderBy(b => b).Take(5).ToList()));
-        }
+            var returnFilter = new ReturnFilter
+            {
+                SearchText = filter.SearchText,
+                DateFrom = filter.DateFrom,
+                DateTo = filter.DateTo,
+                PartyName = filter.PartyName,
+                PartyId = filter.PartyId,
+                SalespersonId = filter.SalespersonId,
+                SortColumn = filter.SortColumn,
+                SortAscending = filter.SortAscending
+            };
+            var returns = ApplyReturnFilters(wb.Returns, returnFilter).ToList();
 
-        return result
-            .OrderByDescending(g => g.IsExplicitRule)
-            .ThenByDescending(g => g.TotalBillsCount)
-            .ThenBy(g => g.DisplayName, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+            var amendmentFilter = new AmendmentFilter
+            {
+                SearchText = filter.SearchText,
+                DateFrom = filter.DateFrom,
+                DateTo = filter.DateTo,
+                PartyName = filter.PartyName,
+                PartyId = filter.PartyId,
+                SalespersonId = filter.SalespersonId,
+                SortColumn = filter.SortColumn,
+                SortAscending = filter.SortAscending
+            };
+            var amendments = ApplyAmendmentFilters(wb.Amendments, amendmentFilter, wb.Sales).ToList();
+
+            var salesTotals = new Totals
+            {
+                BillCount = allSalesItems.Count,
+                NetSalesSum = allSalesItems.Sum(i => i.SaleItem.NetSales)
+            };
+            var returnsTotals = new Totals
+            {
+                BillCount = returns.Count,
+                NetSalesSum = returns.Sum(r => r.NetSales)
+            };
+            var amendmentsTotals = new Totals
+            {
+                BillCount = amendments.Count,
+                NetSalesSum = amendments.Sum(a => a.NetSales)
+            };
+
+            int paidCount = 0;
+            decimal paidAmount = 0m;
+            int notReceivedCount = 0;
+            decimal notReceivedAmount = 0m;
+            foreach (var item in allSalesItems)
+            {
+                if (item.SaleItem.PaymentStatus == PaymentStatus.Paid)
+                {
+                    paidCount++;
+                    paidAmount += item.SaleItem.NetSales;
+                }
+                else
+                {
+                    notReceivedCount++;
+                    notReceivedAmount += item.SaleItem.NetSales;
+                }
+            }
+
+            var paymentTotals = new PaymentTotals
+            {
+                PaidCount = paidCount,
+                PaidAmount = paidAmount,
+                NotReceivedCount = notReceivedCount,
+                NotReceivedAmount = notReceivedAmount
+            };
+
+            var docOverview = ComputeDocumentOverview(
+                allSalesItems.Where(i => i.RequirementMode != DocumentRequirementMode.NotRequired).ToList());
+
+            return new LedgerExportSnapshot
+            {
+                SalesItems = allSalesItems,
+                Returns = returns,
+                Amendments = amendments,
+                SalesTotals = salesTotals,
+                ReturnsTotals = returnsTotals,
+                AmendmentsTotals = amendmentsTotals,
+                PaymentTotals = paymentTotals,
+                DocumentOverview = docOverview
+            };
+        }, ct).ConfigureAwait(false);
     }
 
     public async Task<DocumentOverviewSummary> GetDocumentOverviewAsync(SalesFilter filter, CancellationToken ct = default)
     {
-        var wb = await GetWorkbookAsync(ct);
-        var rules = await GetPartyRuleBookAsync(ct);
-        var items = BuildDocumentTrackingItems(wb, rules, filter);
+        var rules = await GetPartyRuleBookAsync(ct).ConfigureAwait(false);
+        return await RunWorkbookQueryAsync(wb =>
+        {
+            var items = BuildDocumentTrackingItems(wb, rules, filter);
+            return ComputeDocumentOverview(items);
+        }, ct).ConfigureAwait(false);
+    }
+
+    private static DocumentOverviewSummary ComputeDocumentOverview(IReadOnlyList<SaleDocumentTrackingItem> items)
+    {
 
         int grnCount = 0;
         decimal grnAmount = 0m;
@@ -2046,6 +2295,7 @@ public sealed class SalesService : ISalesService
         decimal oldPendingAmount = 0m;
 
         var pendingByParty = new Dictionary<string, (string DisplayName, int Count, decimal Amount, DocumentRequirementMode Mode)>(StringComparer.OrdinalIgnoreCase);
+        var oldPendingByParty = new Dictionary<string, (string DisplayName, int Count, decimal Amount, DocumentRequirementMode Mode)>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var item in items)
         {
@@ -2065,14 +2315,14 @@ public sealed class SalesService : ISalesService
                 bothCollectedCount++;
                 bothCollectedAmount += item.SaleItem.NetSales;
             }
+            else if (item.IsOlderThanOneMonth)
+            {
+                oldPendingCount++;
+                oldPendingAmount += item.SaleItem.NetSales;
+                AccumulatePendingParty(oldPendingByParty, item);
+            }
             else
             {
-                if (item.IsOlderThanOneMonth)
-                {
-                    oldPendingCount++;
-                    oldPendingAmount += item.SaleItem.NetSales;
-                }
-
                 if (item.IsDelivered)
                 {
                     pendingDeliveredCount++;
@@ -2084,17 +2334,7 @@ public sealed class SalesService : ISalesService
                     awaitingDeliveryAmount += item.SaleItem.NetSales;
                 }
 
-                if (!pendingByParty.TryGetValue(item.PartyGroupKey, out var entry))
-                {
-                    entry = (item.PartyGroupDisplayName, 0, 0m, item.RequirementMode);
-                }
-
-                entry.Count++;
-                entry.Amount += item.SaleItem.NetSales;
-                if (item.RequirementMode == DocumentRequirementMode.PoAndGrnRequired)
-                    entry.Mode = DocumentRequirementMode.PoAndGrnRequired;
-
-                pendingByParty[item.PartyGroupKey] = entry;
+                AccumulatePendingParty(pendingByParty, item);
             }
         }
 
@@ -2114,13 +2354,32 @@ public sealed class SalesService : ISalesService
             AwaitingDeliveryAmount = awaitingDeliveryAmount,
             OldPendingCount = oldPendingCount,
             OldPendingAmount = oldPendingAmount,
-            PendingParties = pendingByParty
-                .Select(kv => new PartyPendingSummary(kv.Key, kv.Value.DisplayName, kv.Value.Count, kv.Value.Amount, kv.Value.Mode))
-                .OrderByDescending(p => p.PendingCount)
-                .ThenBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase)
-                .ToList()
+            PendingParties = BuildSortedPendingPartySummaries(pendingByParty),
+            OldPendingParties = BuildSortedPendingPartySummaries(oldPendingByParty)
         };
     }
+
+    private static void AccumulatePendingParty(
+        Dictionary<string, (string DisplayName, int Count, decimal Amount, DocumentRequirementMode Mode)> target,
+        SaleDocumentTrackingItem item)
+    {
+        if (!target.TryGetValue(item.PartyGroupKey, out var entry))
+            entry = (item.PartyGroupDisplayName, 0, 0m, item.RequirementMode);
+
+        entry.Count++;
+        entry.Amount += item.SaleItem.NetSales;
+        if (item.RequirementMode == DocumentRequirementMode.PoAndGrnRequired)
+            entry.Mode = DocumentRequirementMode.PoAndGrnRequired;
+
+        target[item.PartyGroupKey] = entry;
+    }
+
+    private static List<PartyPendingSummary> BuildSortedPendingPartySummaries(
+        Dictionary<string, (string DisplayName, int Count, decimal Amount, DocumentRequirementMode Mode)> map) =>
+        map.Select(kv => new PartyPendingSummary(kv.Key, kv.Value.DisplayName, kv.Value.Count, kv.Value.Amount, kv.Value.Mode))
+            .OrderByDescending(p => p.PendingCount)
+            .ThenBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
     public async Task<PagedResult<SaleDocumentTrackingItem>> GetDocumentTrackingItemsAsync(
         SalesFilter filter,
@@ -2129,38 +2388,42 @@ public sealed class SalesService : ISalesService
         bool? olderThanOneMonth = null,
         CancellationToken ct = default)
     {
-        var wb = await GetWorkbookAsync(ct);
-        var rules = await GetPartyRuleBookAsync(ct);
-        IEnumerable<SaleDocumentTrackingItem> query = BuildDocumentTrackingItems(wb, rules, filter);
-
-        if (!string.IsNullOrWhiteSpace(partyGroupKey))
+        var rules = await GetPartyRuleBookAsync(ct).ConfigureAwait(false);
+        return await RunWorkbookQueryAsync(wb =>
         {
-            var key = partyGroupKey.Trim();
-            query = query.Where(i => i.PartyGroupKey.Equals(key, StringComparison.OrdinalIgnoreCase));
-        }
+            IEnumerable<SaleDocumentTrackingItem> query = BuildDocumentTrackingItems(wb, rules, filter);
 
-        if (olderThanOneMonth.HasValue)
-        {
-            var wantOld = olderThanOneMonth.Value;
-            query = query.Where(i => i.IsOlderThanOneMonth == wantOld);
-        }
+            if (!string.IsNullOrWhiteSpace(partyGroupKey))
+            {
+                var key = partyGroupKey.Trim();
+                query = query.Where(i => i.PartyGroupKey.Equals(key, StringComparison.OrdinalIgnoreCase));
+            }
 
-        query = collectionFilter switch
-        {
-            DocumentCollectionFilter.PendingDelivered => query.Where(i => !i.IsCollected && i.IsDelivered),
-            DocumentCollectionFilter.AwaitingDelivery => query.Where(i => !i.IsCollected && !i.IsDelivered),
-            DocumentCollectionFilter.Received => query.Where(i => i.IsCollected),
-            DocumentCollectionFilter.AllUncollected => query.Where(i => !i.IsCollected),
-            _ => query
-        };
+            if (olderThanOneMonth.HasValue)
+            {
+                var wantOld = olderThanOneMonth.Value;
+                query = query.Where(i => i.IsOlderThanOneMonth == wantOld);
+            }
 
-        var ordered = olderThanOneMonth == true
-            ? query.OrderBy(i => i.IsCollected ? 2 : (i.IsDelivered ? 0 : 1))
-                   .ThenBy(i => i.SaleItem.BillDate)
-            : query.OrderBy(i => i.IsCollected ? 2 : (i.IsDelivered ? 0 : 1))
-                   .ThenByDescending(i => i.SaleItem.BillDate);
+            query = collectionFilter switch
+            {
+                // Keep Pending (Delivered) and Awaiting Delivery focused on recent sales (<= 1 month);
+                // older (> 1 month) uncollected bills live in the dedicated Old GRN / PO Pending section.
+                DocumentCollectionFilter.PendingDelivered => query.Where(i => !i.IsCollected && i.IsDelivered && !i.IsOlderThanOneMonth),
+                DocumentCollectionFilter.AwaitingDelivery => query.Where(i => !i.IsCollected && !i.IsDelivered && !i.IsOlderThanOneMonth),
+                DocumentCollectionFilter.Received => query.Where(i => i.IsCollected),
+                DocumentCollectionFilter.AllUncollected => query.Where(i => !i.IsCollected),
+                _ => query
+            };
 
-        return Paginate(ordered, filter.Page, filter.PageSize);
+            var ordered = olderThanOneMonth == true
+                ? query.OrderBy(i => i.IsCollected ? 2 : (i.IsDelivered ? 0 : 1))
+                       .ThenBy(i => i.SaleItem.BillDate)
+                : query.OrderBy(i => i.IsCollected ? 2 : (i.IsDelivered ? 0 : 1))
+                       .ThenByDescending(i => i.SaleItem.BillDate);
+
+            return Paginate(ordered, filter.Page, filter.PageSize);
+        }, ct).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<SaleDocumentTrackingItem>> GetDocumentItemsForPartyAsync(
@@ -2169,28 +2432,30 @@ public sealed class SalesService : ISalesService
         string? salespersonId = null,
         CancellationToken ct = default)
     {
-        var wb = await GetWorkbookAsync(ct);
-        var rules = await GetPartyRuleBookAsync(ct);
-        var targetGroupKey = !string.IsNullOrWhiteSpace(partyName)
-            ? PartyNameParser.Parse(partyName).GroupKey
-            : string.Empty;
-
-        var items = BuildDocumentTrackingItems(wb, rules, new SalesFilter
+        var rules = await GetPartyRuleBookAsync(ct).ConfigureAwait(false);
+        return await RunWorkbookQueryAsync(wb =>
         {
-            SalespersonId = salespersonId
-        }, includeNotRequired: true);
+            var targetGroupKey = !string.IsNullOrWhiteSpace(partyName)
+                ? PartyNameParser.Parse(partyName).GroupKey
+                : string.Empty;
 
-        return items
-            .Where(i =>
-                (!string.IsNullOrWhiteSpace(partyId) &&
-                 i.SaleItem.PartyId.Equals(partyId.Trim(), StringComparison.OrdinalIgnoreCase)) ||
-                (!string.IsNullOrWhiteSpace(partyName) &&
-                 i.SaleItem.PartyName.Equals(partyName.Trim(), StringComparison.OrdinalIgnoreCase)) ||
-                (!string.IsNullOrWhiteSpace(targetGroupKey) &&
-                 i.PartyGroupKey.Equals(targetGroupKey, StringComparison.OrdinalIgnoreCase)))
-            .OrderBy(i => i.IsCollected ? 2 : (i.IsDelivered ? 0 : 1))
-            .ThenByDescending(i => i.SaleItem.BillDate)
-            .ToList();
+            var items = BuildDocumentTrackingItems(wb, rules, new SalesFilter
+            {
+                SalespersonId = salespersonId
+            }, includeNotRequired: true);
+
+            return (IReadOnlyList<SaleDocumentTrackingItem>)items
+                .Where(i =>
+                    (!string.IsNullOrWhiteSpace(partyId) &&
+                     i.SaleItem.PartyId.Equals(partyId.Trim(), StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrWhiteSpace(partyName) &&
+                     i.SaleItem.PartyName.Equals(partyName.Trim(), StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrWhiteSpace(targetGroupKey) &&
+                     i.PartyGroupKey.Equals(targetGroupKey, StringComparison.OrdinalIgnoreCase)))
+                .OrderBy(i => i.IsCollected ? 2 : (i.IsDelivered ? 0 : 1))
+                .ThenByDescending(i => i.SaleItem.BillDate)
+                .ToList();
+        }, ct).ConfigureAwait(false);
     }
 
     private List<SaleDocumentTrackingItem> BuildDocumentTrackingItems(
@@ -2287,6 +2552,7 @@ public sealed class SalesService : ISalesService
             await SaveJsonObjectAsync(_partyRulesPath, _partyRuleBook, ct);
             Preferences.Default.Set(Constants.PartyRulesPendingSyncPrefKey, true);
             snapshot = _partyRuleBook;
+            BumpDataVersion();
         }
         finally
         {
@@ -2311,15 +2577,38 @@ public sealed class SalesService : ISalesService
 
     private DateTime _lastPartyRulesPullUtc = DateTime.MinValue;
 
-    private async Task<PartyRuleBook?> TryQuickPullPartyRulesAsync(CancellationToken ct)
+    private Task<PartyRuleBook?> TryQuickPullPartyRulesAsync(CancellationToken ct)
     {
         if (_cloudHub is not { IsConfigured: true })
-            return _partyRuleBook;
+            return Task.FromResult(_partyRuleBook);
 
-        if ((DateTime.UtcNow - _lastPartyRulesPullUtc) < TimeSpan.FromSeconds(5) && _partyRuleBook != null)
-            return _partyRuleBook;
+        // If local rules are already loaded, return immediately and coalesce background sync
+        // every 2 minutes instead of stalling screen transitions on network round-trips.
+        if (_partyRuleBook != null)
+        {
+            if ((DateTime.UtcNow - _lastPartyRulesPullAttemptUtc) >= BackgroundMetadataSyncCooldown &&
+                Interlocked.CompareExchange(ref _partyRulesBackgroundSyncRunning, 1, 0) == 0)
+            {
+                _lastPartyRulesPullAttemptUtc = DateTime.UtcNow;
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        using var bgCts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                        await SyncPartyRuleBookWithCloudAsync(pushIfNeeded: false, bgCts.Token);
+                    }
+                    finally
+                    {
+                        Interlocked.Exchange(ref _partyRulesBackgroundSyncRunning, 0);
+                    }
+                });
+            }
 
-        return await SyncPartyRuleBookWithCloudAsync(pushIfNeeded: false, ct);
+            return Task.FromResult<PartyRuleBook?>(_partyRuleBook);
+        }
+
+        _lastPartyRulesPullAttemptUtc = DateTime.UtcNow;
+        return SyncPartyRuleBookWithCloudAsync(pushIfNeeded: false, ct);
     }
 
     private async Task<PartyRuleBook?> SyncPartyRuleBookWithCloudAsync(bool pushIfNeeded, CancellationToken ct)
@@ -2327,6 +2616,7 @@ public sealed class SalesService : ISalesService
         if (_cloudHub is not { IsConfigured: true })
             return _partyRuleBook;
 
+        _lastPartyRulesPullAttemptUtc = DateTime.UtcNow;
         try
         {
             var hasPending = Preferences.Default.Get(Constants.PartyRulesPendingSyncPrefKey, false);
@@ -2353,13 +2643,14 @@ public sealed class SalesService : ISalesService
 
             _lastPartyRulesPullUtc = DateTime.UtcNow;
 
-            if (remote.Rules.UpdatedAtUtc >= local.UpdatedAtUtc)
+            if (remote.Rules.UpdatedAtUtc > local.UpdatedAtUtc)
             {
                 await _syncGate.WaitAsync(ct);
                 try
                 {
                     _partyRuleBook = remote.Rules;
                     await SaveJsonObjectAsync(_partyRulesPath, _partyRuleBook, ct);
+                    BumpDataVersion();
                 }
                 finally
                 {
@@ -2384,14 +2675,34 @@ public sealed class SalesService : ISalesService
 
     public async Task<DataRetentionPolicy> GetRetentionPolicyAsync(CancellationToken ct = default)
     {
-        await EnsureCustomMetadataLoadedAsync(ct);
+        await EnsureCustomMetadataLoadedAsync(ct).ConfigureAwait(false);
 
-        if (_cloudHub is { IsConfigured: true } &&
-            ((DateTime.UtcNow - _lastRetentionPullUtc) >= TimeSpan.FromSeconds(5) || _retentionPolicy == null))
+        if (_cloudHub is { IsConfigured: true })
         {
-            var synced = await SyncRetentionPolicyWithCloudAsync(pushIfNeeded: false, ct);
-            if (synced != null)
-                return synced;
+            if (_retentionPolicy == null)
+            {
+                _lastRetentionPullAttemptUtc = DateTime.UtcNow;
+                var synced = await SyncRetentionPolicyWithCloudAsync(pushIfNeeded: false, ct).ConfigureAwait(false);
+                if (synced != null)
+                    return synced;
+            }
+            else if ((DateTime.UtcNow - _lastRetentionPullAttemptUtc) >= BackgroundMetadataSyncCooldown &&
+                     Interlocked.CompareExchange(ref _retentionBackgroundSyncRunning, 1, 0) == 0)
+            {
+                _lastRetentionPullAttemptUtc = DateTime.UtcNow;
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        using var bgCts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                        await SyncRetentionPolicyWithCloudAsync(pushIfNeeded: false, bgCts.Token);
+                    }
+                    finally
+                    {
+                        Interlocked.Exchange(ref _retentionBackgroundSyncRunning, 0);
+                    }
+                });
+            }
         }
 
         return _retentionPolicy ??= DataRetentionPolicy.CreateDefault();
@@ -2433,6 +2744,7 @@ public sealed class SalesService : ISalesService
             await SaveJsonObjectAsync(_retentionPolicyPath, _retentionPolicy, ct);
             Preferences.Default.Set(Constants.RetentionPolicyPendingSyncPrefKey, true);
             snapshot = _retentionPolicy;
+            BumpDataVersion();
         }
         finally
         {
@@ -2558,26 +2870,41 @@ public sealed class SalesService : ISalesService
 
     public async Task<RetentionArchiveSummary> GetRetentionArchiveSummaryAsync(CancellationToken ct = default)
     {
-        var localSummary = await LoadJsonObjectAsync<RetentionArchiveSummary>(_retentionArchiveSummaryPath, ct);
+        var localSummary = await LoadJsonObjectAsync<RetentionArchiveSummary>(_retentionArchiveSummaryPath, ct).ConfigureAwait(false);
         if (localSummary != null && File.Exists(_retentionArchivePath))
         {
             localSummary.ArchiveFilePath = _retentionArchivePath;
             return localSummary;
         }
 
-        if (_cloudHub is { IsConfigured: true })
+        if (_cloudHub is { IsConfigured: true } &&
+            (DateTime.UtcNow - _lastArchivePullAttemptUtc) >= BackgroundMetadataSyncCooldown)
         {
-            var cloudArchive = await _cloudHub.GetRetentionArchiveAsync(ct);
-            if (cloudArchive.Success && cloudArchive.HasArchive && cloudArchive.ArchiveGzipBytes != null)
+            _lastArchivePullAttemptUtc = DateTime.UtcNow;
+            using var quickCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            quickCts.CancelAfter(TimeSpan.FromSeconds(5));
+            try
             {
-                var decompressed = WorkbookMergeHelper.DecompressWorkbookArchive(cloudArchive.ArchiveGzipBytes);
-                if (decompressed != null)
+                var cloudArchive = await _cloudHub.GetRetentionArchiveAsync(quickCts.Token).ConfigureAwait(false);
+                if (cloudArchive.Success && cloudArchive.HasArchive && cloudArchive.ArchiveGzipBytes != null)
                 {
-                    await File.WriteAllBytesAsync(_retentionArchivePath, cloudArchive.ArchiveGzipBytes, ct);
-                    var built = BuildArchiveSummary(decompressed, cloudArchive.ArchiveGzipBytes.LongLength, uncompressedBytes: 0);
-                    await SaveJsonObjectAsync(_retentionArchiveSummaryPath, built, ct);
-                    return built;
+                    var built = await Task.Run(async () =>
+                    {
+                        var decompressed = WorkbookMergeHelper.DecompressWorkbookArchive(cloudArchive.ArchiveGzipBytes);
+                        if (decompressed == null)
+                            return null;
+                        await File.WriteAllBytesAsync(_retentionArchivePath, cloudArchive.ArchiveGzipBytes, ct);
+                        var summary = BuildArchiveSummary(decompressed, cloudArchive.ArchiveGzipBytes.LongLength, uncompressedBytes: 0);
+                        await SaveJsonObjectAsync(_retentionArchiveSummaryPath, summary, ct);
+                        return summary;
+                    }, ct).ConfigureAwait(false);
+                    if (built != null)
+                        return built;
                 }
+            }
+            catch (Exception ex)
+            {
+                Logger.Warning($"Archive summary cloud check skipped: {ex.Message}");
             }
         }
 
@@ -2767,6 +3094,7 @@ public sealed class SalesService : ISalesService
         if (_cloudHub is not { IsConfigured: true })
             return _retentionPolicy;
 
+        _lastRetentionPullAttemptUtc = DateTime.UtcNow;
         try
         {
             var hasPending = Preferences.Default.Get(Constants.RetentionPolicyPendingSyncPrefKey, false);
@@ -2794,13 +3122,14 @@ public sealed class SalesService : ISalesService
             if (remote.Policy.RetentionMonths < DataRetentionPolicy.MinimumRetentionMonths)
                 remote.Policy.RetentionMonths = DataRetentionPolicy.MinimumRetentionMonths;
 
-            if (remote.Policy.UpdatedAtUtc >= local.UpdatedAtUtc)
+            if (remote.Policy.UpdatedAtUtc > local.UpdatedAtUtc)
             {
                 await _syncGate.WaitAsync(ct);
                 try
                 {
                     _retentionPolicy = remote.Policy;
                     await SaveJsonObjectAsync(_retentionPolicyPath, _retentionPolicy, ct);
+                    BumpDataVersion();
                 }
                 finally
                 {
@@ -2816,4 +3145,380 @@ public sealed class SalesService : ISalesService
             return _retentionPolicy;
         }
     }
+
+    public async Task<OperationResult> SaveBillImagesAsync(
+        string billRefNo,
+        DateTime billDate,
+        string recordKind,
+        IReadOnlyList<StagedBillImage> stagedImages,
+        string? partyId = null,
+        string? partyName = null,
+        string? salespersonId = null,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(billRefNo))
+            return OperationResult.Fail("Bill Reference No is required to attach images.");
+
+        if (stagedImages == null || stagedImages.Count == 0)
+            return OperationResult.Ok("No images to attach.");
+
+        var cleanRef = billRefNo.Trim();
+        var cleanKind = string.IsNullOrWhiteSpace(recordKind) ? BillRecordKind.Sale : recordKind.Trim();
+        var billKey = BillImageAttachment.BuildBillKey(cleanRef, billDate);
+
+        string uploadedBy = "User";
+        string uploadedRole = "Salesperson";
+        if (_sessionService != null)
+        {
+            try
+            {
+                var session = await _sessionService.RestoreSessionAsync();
+                if (session != null)
+                {
+                    uploadedBy = !string.IsNullOrWhiteSpace(session.FullName) ? session.FullName : session.Username;
+                    uploadedRole = session.Role == Role.Admin ? "Admin" : "Salesperson";
+                }
+            }
+            catch
+            {
+                // Keep default metadata when session lookup is unavailable.
+            }
+        }
+
+        await _imagesGate.WaitAsync(ct);
+        var savedEntries = new List<BillImageAttachment>(stagedImages.Count);
+        try
+        {
+            Directory.CreateDirectory(_billImagesCacheDir);
+            var index = await LoadBillImagesIndexLockedAsync(ct);
+
+            foreach (var staged in stagedImages)
+            {
+                if (staged.CompressedPayload == null || staged.CompressedPayload.Length == 0)
+                    continue;
+
+                var id = string.IsNullOrWhiteSpace(staged.LocalId) ? Guid.NewGuid().ToString("N") : staged.LocalId;
+                var cachePath = GetBillImageCachePath(id);
+                await File.WriteAllBytesAsync(cachePath, staged.CompressedPayload, ct);
+
+                var entry = new BillImageAttachment
+                {
+                    Id = id,
+                    BillKey = billKey,
+                    BillRefNo = cleanRef,
+                    BillDate = billDate,
+                    RecordKind = cleanKind,
+                    Category = staged.Category,
+                    FileName = staged.FileName,
+                    ContentType = staged.ContentType,
+                    OriginalBytes = staged.OriginalBytes,
+                    CompressedBytes = staged.CompressedPayload.Length,
+                    CreatedAtUtc = DateTime.UtcNow,
+                    UploadedBy = uploadedBy,
+                    UploadedByRole = uploadedRole,
+                    PartyId = partyId?.Trim() ?? string.Empty,
+                    PartyName = partyName?.Trim() ?? string.Empty,
+                    SalespersonId = salespersonId?.Trim().ToUpperInvariant() ?? string.Empty,
+                    IsPendingUpload = true
+                };
+
+                index.RemoveAll(x => string.Equals(x.Id, id, StringComparison.OrdinalIgnoreCase));
+                index.Insert(0, entry);
+                savedEntries.Add(entry);
+            }
+
+            await SaveJsonListAsync(_billImagesIndexPath, index, ct);
+        }
+        finally
+        {
+            _imagesGate.Release();
+        }
+
+        if (savedEntries.Count == 0)
+            return OperationResult.Fail("No valid compressed image payload was found.");
+
+        int uploadedToCloud = 0;
+        if (_cloudHub is { IsConfigured: true })
+        {
+            await SyncBillImagesWithCloudAsync(pushPending: true, ct);
+            uploadedToCloud = savedEntries.Count(e => !e.IsPendingUpload);
+        }
+
+        if (_cloudHub is { IsConfigured: true } && uploadedToCloud == savedEntries.Count)
+            return OperationResult.Ok($"{savedEntries.Count} compressed image(s) uploaded to Google Drive Hub.");
+
+        if (_cloudHub is { IsConfigured: true } && uploadedToCloud < savedEntries.Count)
+            return OperationResult.Ok($"{savedEntries.Count} compressed image(s) saved locally ({uploadedToCloud} synced; rest queued for Central Hub).");
+
+        return OperationResult.Ok($"{savedEntries.Count} compressed image(s) saved locally.");
+    }
+
+    public async Task<IReadOnlyList<BillImageAttachment>> GetBillImagesForRecordAsync(
+        string billRefNo,
+        DateTime billDate,
+        string? recordKind = null,
+        bool allowRemoteRefresh = true,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(billRefNo))
+            return Array.Empty<BillImageAttachment>();
+
+        if (allowRemoteRefresh &&
+            _cloudHub is { IsConfigured: true } &&
+            (DateTime.UtcNow - _lastImagesIndexSyncUtc) > TimeSpan.FromSeconds(12))
+        {
+            await SyncBillImagesWithCloudAsync(pushPending: true, ct);
+        }
+
+        var cleanRef = billRefNo.Trim().ToUpperInvariant();
+        var targetKey = BillImageAttachment.BuildBillKey(cleanRef, billDate);
+        var cleanKind = string.IsNullOrWhiteSpace(recordKind) ? null : recordKind.Trim();
+
+        await _imagesGate.WaitAsync(ct);
+        try
+        {
+            var index = await LoadBillImagesIndexLockedAsync(ct);
+            return index
+                .Where(img =>
+                {
+                    if (cleanKind != null &&
+                        !string.IsNullOrWhiteSpace(img.RecordKind) &&
+                        !string.Equals(img.RecordKind, cleanKind, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return false;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(img.BillKey) && billDate.Year >= 1900)
+                    {
+                        if (string.Equals(img.BillKey, targetKey, StringComparison.OrdinalIgnoreCase))
+                            return true;
+                        // Fallback if date had no component when uploaded vs full date.
+                        if (!img.BillKey.Contains('|') &&
+                            string.Equals(img.BillRefNo?.Trim(), cleanRef, StringComparison.OrdinalIgnoreCase))
+                            return true;
+                        return false;
+                    }
+
+                    return string.Equals(img.BillRefNo?.Trim(), cleanRef, StringComparison.OrdinalIgnoreCase);
+                })
+                .OrderByDescending(i => i.CreatedAtUtc)
+                .ToList();
+        }
+        finally
+        {
+            _imagesGate.Release();
+        }
+    }
+
+    public async Task<BillImageOpenResult> OpenAndDecompressBillImageAsync(
+        BillImageAttachment image,
+        CancellationToken ct = default)
+    {
+        if (image == null || string.IsNullOrWhiteSpace(image.Id))
+            return new BillImageOpenResult { Success = false, ErrorMessage = "Image reference is missing." };
+
+        try
+        {
+            Directory.CreateDirectory(_billImagesCacheDir);
+            var cachePath = GetBillImageCachePath(image.Id);
+            byte[]? compressed = null;
+
+            if (File.Exists(cachePath))
+                compressed = await File.ReadAllBytesAsync(cachePath, ct);
+
+            if ((compressed == null || compressed.Length == 0) && _cloudHub is { IsConfigured: true })
+            {
+                var remote = await _cloudHub.GetBillImageAsync(image.Id, image.DriveFileId, ct);
+                if (!remote.Success || remote.CompressedBytes == null || remote.CompressedBytes.Length == 0)
+                {
+                    return new BillImageOpenResult
+                    {
+                        Success = false,
+                        ErrorMessage = remote.ErrorMessage ?? "Could not download compressed image from Central Hub."
+                    };
+                }
+
+                compressed = remote.CompressedBytes;
+                await File.WriteAllBytesAsync(cachePath, compressed, ct);
+            }
+
+            if (compressed == null || compressed.Length == 0)
+            {
+                return new BillImageOpenResult
+                {
+                    Success = false,
+                    ErrorMessage = "Compressed image file was not found on this device or Central Hub."
+                };
+            }
+
+            var rawBytes = await Task.Run(() => BillImageCompressionHelper.DecompressImage(compressed), ct);
+            if (rawBytes.Length == 0)
+            {
+                return new BillImageOpenResult
+                {
+                    Success = false,
+                    ErrorMessage = "Image decompression returned empty data."
+                };
+            }
+
+            return new BillImageOpenResult
+            {
+                Success = true,
+                ImageBytes = rawBytes,
+                ContentType = string.IsNullOrWhiteSpace(image.ContentType) ? "image/jpeg" : image.ContentType
+            };
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning($"Failed opening/decompressing bill image {image.Id}: {ex.Message}");
+            return new BillImageOpenResult
+            {
+                Success = false,
+                ErrorMessage = $"Failed to open image: {ex.Message}"
+            };
+        }
+    }
+
+    public async Task<OperationResult> DeleteBillImageAsync(
+        BillImageAttachment image,
+        CancellationToken ct = default)
+    {
+        if (image == null || string.IsNullOrWhiteSpace(image.Id))
+            return OperationResult.Fail("Image reference is missing.");
+
+        if (_cloudHub is { IsConfigured: true } && !image.IsPendingUpload)
+        {
+            var cloudRes = await _cloudHub.DeleteBillImageAsync(image.Id, image.DriveFileId, ct);
+            if (!cloudRes.Success)
+                return cloudRes;
+        }
+
+        await _imagesGate.WaitAsync(ct);
+        try
+        {
+            var index = await LoadBillImagesIndexLockedAsync(ct);
+            index.RemoveAll(x => string.Equals(x.Id, image.Id, StringComparison.OrdinalIgnoreCase));
+            await SaveJsonListAsync(_billImagesIndexPath, index, ct);
+
+            var cachePath = GetBillImageCachePath(image.Id);
+            if (File.Exists(cachePath))
+                File.Delete(cachePath);
+        }
+        finally
+        {
+            _imagesGate.Release();
+        }
+
+        return OperationResult.Ok("Image removed.");
+    }
+
+    private async Task SyncBillImagesWithCloudAsync(bool pushPending, CancellationToken ct)
+    {
+        if (_cloudHub is not { IsConfigured: true })
+            return;
+
+        try
+        {
+            if (pushPending)
+            {
+                List<BillImageAttachment> pending;
+                await _imagesGate.WaitAsync(ct);
+                try
+                {
+                    pending = (await LoadBillImagesIndexLockedAsync(ct))
+                        .Where(x => x.IsPendingUpload)
+                        .ToList();
+                }
+                finally
+                {
+                    _imagesGate.Release();
+                }
+
+                foreach (var item in pending)
+                {
+                    var cachePath = GetBillImageCachePath(item.Id);
+                    if (!File.Exists(cachePath))
+                        continue;
+
+                    var compressed = await File.ReadAllBytesAsync(cachePath, ct);
+                    var upload = await _cloudHub.UploadBillImageAsync(item, compressed, ct);
+                    if (!upload.Success)
+                        continue;
+
+                    await _imagesGate.WaitAsync(ct);
+                    try
+                    {
+                        var index = await LoadBillImagesIndexLockedAsync(ct);
+                        var target = index.FirstOrDefault(x => string.Equals(x.Id, item.Id, StringComparison.OrdinalIgnoreCase));
+                        if (target != null)
+                        {
+                            target.IsPendingUpload = false;
+                            target.DriveFileId = upload.Image?.DriveFileId ?? target.DriveFileId;
+                            item.IsPendingUpload = false;
+                            item.DriveFileId = target.DriveFileId;
+                            await SaveJsonListAsync(_billImagesIndexPath, index, ct);
+                        }
+                    }
+                    finally
+                    {
+                        _imagesGate.Release();
+                    }
+                }
+            }
+
+            var remote = await _cloudHub.GetBillImagesIndexAsync(ct);
+            if (!remote.Success)
+                return;
+
+            _lastImagesIndexSyncUtc = DateTime.UtcNow;
+
+            await _imagesGate.WaitAsync(ct);
+            try
+            {
+                var local = await LoadBillImagesIndexLockedAsync(ct);
+                var merged = new Dictionary<string, BillImageAttachment>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var img in remote.Images)
+                {
+                    if (!string.IsNullOrWhiteSpace(img.Id))
+                    {
+                        img.IsPendingUpload = false;
+                        merged[img.Id] = img;
+                    }
+                }
+
+                foreach (var img in local)
+                {
+                    if (string.IsNullOrWhiteSpace(img.Id))
+                        continue;
+
+                    if (!merged.ContainsKey(img.Id) && img.IsPendingUpload)
+                        merged[img.Id] = img;
+                }
+
+                _billImagesIndex = merged.Values.OrderByDescending(i => i.CreatedAtUtc).ToList();
+                await SaveJsonListAsync(_billImagesIndexPath, _billImagesIndex, ct);
+            }
+            finally
+            {
+                _imagesGate.Release();
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning($"Bill image index sync skipped (using local cache): {ex.Message}");
+        }
+    }
+
+    private async Task<List<BillImageAttachment>> LoadBillImagesIndexLockedAsync(CancellationToken ct)
+    {
+        if (_billImagesIndex != null)
+            return _billImagesIndex;
+
+        _billImagesIndex = await LoadJsonListAsync<BillImageAttachment>(_billImagesIndexPath, ct);
+        return _billImagesIndex;
+    }
+
+    private string GetBillImageCachePath(string imageId) =>
+        Path.Combine(_billImagesCacheDir, $"img_{imageId.Trim()}.simimg.gz");
 }

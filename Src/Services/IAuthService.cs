@@ -6,6 +6,7 @@ public sealed record AuthAttemptResult(bool Success, User? User = null, string? 
 
 public interface IAuthService
 {
+    long DataVersion => 0;
     Task<User?> AuthenticateAsync(string username, string password, CancellationToken ct = default);
     Task<AuthAttemptResult> AuthenticateDetailedAsync(string username, string password, CancellationToken ct = default);
     Task<bool> VerifyPasswordAsync(string password, string hash, string salt, CancellationToken ct = default);
